@@ -8,12 +8,18 @@ scene.background = new THREE.Color(0x87CEEB);
 scene.fog = new THREE.Fog(0x87CEEB, 100, 300);
 
 const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1000);
-camera.rotation.order = 'YXZ'; // Важно для FPS камеры
+camera.rotation.order = 'YXZ'; 
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
+
+// --- ДОБАВЛЯЕМ ПРИЦЕЛ В ЦЕНТР ЭКРАНА ---
+const crosshair = document.createElement('div');
+crosshair.style.cssText = 'position:fixed;top:50%;left:50%;width:8px;height:8px;background:rgba(255,255,255,0.8);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:100;box-shadow:0 0 4px black;';
+document.body.appendChild(crosshair);
+// ---------------------------------------
 
 scene.add(new THREE.AmbientLight(0x606080));
 const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
@@ -399,23 +405,20 @@ const myBucket = { fill: 0, capacity: 300, pumpSpeed: 30, type: null, dumping: f
 const keys = { KeyW: false, KeyA: false, KeyS: false, KeyD: false, Space: false };
 let lastDrinkSent = 0;
 
-let yaw = 0;   // Влево-вправо
-let pitch = 0; // Вверх-вниз
+let yaw = 0;   
+let pitch = 0; 
 const PI_2 = Math.PI / 2;
 
-// Захват мыши при клике
 document.body.addEventListener('click', () => {
   if (!document.pointerLockElement) {
     document.body.requestPointerLock();
   }
 });
 
-// Вращение камеры мышкой
 document.addEventListener('mousemove', (e) => {
   if (document.pointerLockElement === document.body) {
     yaw -= e.movementX * 0.002;
     pitch -= e.movementY * 0.002;
-    // Ограничиваем взгляд по вертикали, чтобы не переворачивался
     pitch = Math.max(-PI_2 + 0.1, Math.min(PI_2 - 0.1, pitch));
   }
 });
@@ -450,14 +453,13 @@ socket.on('init', (data) => {
 
   const me = data.players[myId];
   
-  // Создаем своего игрока (он будет невидимым для нас, так как мы смотрим его глазами)
   myPlayer = new THREE.Mesh(
     playerGeo,
     new THREE.MeshStandardMaterial({ color: new THREE.Color(me.color) })
   );
   myPlayer.castShadow = true;
-  myPlayer.position.set(me.x, me.y + 1.25, me.z); // Подняли на уровень глаз
-  myPlayer.visible = false; // Прячем свой кубик
+  myPlayer.position.set(me.x, me.y + 1.25, me.z); 
+  myPlayer.visible = false; 
   world.add(myPlayer);
   playerMeshes.set(myId, myPlayer);
 
@@ -771,7 +773,6 @@ function animate() {
     const speedLvl = state.upgrades.speed;
     const speed = 12 * (1 + speedLvl * 0.15) * dt;
 
-    // Векторы направления (куда смотрит камера)
     forward.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
     right.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
 
@@ -798,13 +799,13 @@ function animate() {
         x: myPlayer.position.x,
         y: myPlayer.position.y - 1.25,
         z: myPlayer.position.z,
-        rotY: yaw // Отправляем поворот другим
+        rotY: yaw
       });
     }
 
     // --- FPS КАМЕРА ---
-    camera.position.copy(myPlayer.position); // Камера теперь в глазах персонажа
-    camera.rotation.set(pitch, yaw, 0);      // Смотрим куда направлена мышь
+    camera.position.copy(myPlayer.position); 
+    camera.rotation.set(pitch, yaw, 0);      
 
     const currentZone = myPlayer.position.x < 0 ? 'fresh' : 'salt';
     const canDrink =
@@ -817,12 +818,17 @@ function animate() {
       lastDrinkSent = now;
     }
 
-    const magnetRadius = 2 + state.upgrades.magnet;
+    // --- ИСПРАВЛЕННЫЙ СБОР СОКРОВИЩ (считаем только по полу) ---
+    const magnetRadius = 3 + state.upgrades.magnet; // Радиус увеличен до 3
     for (const [id, mesh] of treasureMeshes) {
-      if (myPlayer.position.distanceTo(mesh.position) < magnetRadius) {
+      const dx = myPlayer.position.x - mesh.position.x;
+      const dz = myPlayer.position.z - mesh.position.z;
+      // Игнорируем высоту (Y), проверяем только 2D-расстояние на карте
+      if (Math.sqrt(dx * dx + dz * dz) < magnetRadius) {
         socket.emit('collectTreasure', id);
       }
     }
+    // ----------------------------------------------------
   }
 
   renderer.render(scene, camera);
