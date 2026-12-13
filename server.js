@@ -24,7 +24,6 @@ const BASE_BUCKET    = 300;
 const BASE_PUMP      = 30;
 const BASE_DUMP_RATE = 120;
 
-// ЗОНА СДАЧИ ТЕПЕРЬ БЛИЖЕ (z = -80 вместо -95)
 const DUMP_ZONE = { x: 0, z: -80, radius: 18 };
 
 const BOSS_THRESHOLD   = 0.05;
@@ -38,8 +37,8 @@ const WAVE_KNOCKBACK   = 15;
 const BOSS_DAMAGE_MULT = 2.0;
 
 const WORLD = {
-  totalWater: 12000,
-  currentWater: 12000,
+  totalWater: 1000000,
+  currentWater: 1000000,
   coins: 0,
   upgrades: { bucket: 0, pumpSpeed: 0, dumpSpeed: 0, speed: 0, magnet: 0, multiplier: 0 },
   treasures: [],
