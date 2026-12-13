@@ -15,11 +15,10 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 
-// --- ДОБАВЛЯЕМ ПРИЦЕЛ В ЦЕНТР ЭКРАНА ---
+// Прицел
 const crosshair = document.createElement('div');
 crosshair.style.cssText = 'position:fixed;top:50%;left:50%;width:8px;height:8px;background:rgba(255,255,255,0.8);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:100;box-shadow:0 0 4px black;';
 document.body.appendChild(crosshair);
-// ---------------------------------------
 
 scene.add(new THREE.AmbientLight(0x606080));
 const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
@@ -497,6 +496,10 @@ socket.on('playerLeft', (id) => {
 socket.on('waterUpdate', (d) => {
   updateWaterLevel(d.waterLevel);
   syncTreasures(d.treasures);
+  if (d.coins !== undefined) {
+    state.coins = d.coins;
+    updateCoins();
+  }
   if (d.playerBuckets) {
     for (const [id, pct] of Object.entries(d.playerBuckets)) {
       const m = playerMeshes.get(id);
@@ -677,15 +680,16 @@ function updateBucketUI() {
 }
 
 function updateCoins() {
-  document.getElementById('coins').textContent = state.coins;
-  document.getElementById('shop-coins').textContent = state.coins;
+  const displayCoins = Math.floor(state.coins);
+  document.getElementById('coins').textContent = displayCoins;
+  document.getElementById('shop-coins').textContent = displayCoins;
   document.querySelectorAll('.upgrade button').forEach(btn => {
     const key = btn.dataset.key;
     const def = state.upgradeDefs[key];
     if (!def) return;
     const maxed = state.upgrades[key] >= def.maxLevel || def.cost === null;
     if (maxed) { btn.disabled = true; btn.textContent = 'МАКС'; }
-    else { btn.disabled = state.coins < def.cost; btn.textContent = `Купить · ${def.cost} 💰`; }
+    else { btn.disabled = displayCoins < def.cost; btn.textContent = `Купить · ${def.cost} 💰`; }
   });
 }
 
@@ -803,7 +807,6 @@ function animate() {
       });
     }
 
-    // --- FPS КАМЕРА ---
     camera.position.copy(myPlayer.position); 
     camera.rotation.set(pitch, yaw, 0);      
 
@@ -818,17 +821,14 @@ function animate() {
       lastDrinkSent = now;
     }
 
-    // --- ИСПРАВЛЕННЫЙ СБОР СОКРОВИЩ (считаем только по полу) ---
-    const magnetRadius = 3 + state.upgrades.magnet; // Радиус увеличен до 3
+    const magnetRadius = 3 + state.upgrades.magnet; 
     for (const [id, mesh] of treasureMeshes) {
       const dx = myPlayer.position.x - mesh.position.x;
       const dz = myPlayer.position.z - mesh.position.z;
-      // Игнорируем высоту (Y), проверяем только 2D-расстояние на карте
       if (Math.sqrt(dx * dx + dz * dz) < magnetRadius) {
         socket.emit('collectTreasure', id);
       }
     }
-    // ----------------------------------------------------
   }
 
   renderer.render(scene, camera);
