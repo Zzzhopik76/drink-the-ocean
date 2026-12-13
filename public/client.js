@@ -32,7 +32,7 @@ world.add(sand);
 
 const freshGround = new THREE.Mesh(
   new THREE.PlaneGeometry(100, 200),
-  new THREE.MeshBasicMaterial({ color: 0x00aaff, transparent: true, opacity: 0.07 })
+  new THREE.MeshBasicMaterial({ color: 0x00aaff, transparent: true, opacity: 0.15 })
 );
 freshGround.rotation.x = -Math.PI / 2;
 freshGround.position.set(-50, 0.02, 0);
@@ -40,15 +40,16 @@ world.add(freshGround);
 
 const saltGround = new THREE.Mesh(
   new THREE.PlaneGeometry(100, 200),
-  new THREE.MeshBasicMaterial({ color: 0xffcc00, transparent: true, opacity: 0.08 })
+  new THREE.MeshBasicMaterial({ color: 0xffcc00, transparent: true, opacity: 0.15 })
 );
 saltGround.rotation.x = -Math.PI / 2;
 saltGround.position.set(50, 0.02, 0);
 world.add(saltGround);
 
+// СДЕЛАЛИ ВОДУ ПРОЗРАЧНОЙ (было 0.5 и 0.6, стало 0.15 и 0.2)
 const freshWater = new THREE.Mesh(
   new THREE.PlaneGeometry(100, 200),
-  new THREE.MeshPhongMaterial({ color: 0x33bbff, transparent: true, opacity: 0.5, shininess: 100 })
+  new THREE.MeshPhongMaterial({ color: 0x33bbff, transparent: true, opacity: 0.15, shininess: 100 })
 );
 freshWater.rotation.x = -Math.PI / 2;
 freshWater.position.set(-50, 10, 0);
@@ -56,7 +57,7 @@ world.add(freshWater);
 
 const saltWater = new THREE.Mesh(
   new THREE.PlaneGeometry(100, 200),
-  new THREE.MeshPhongMaterial({ color: 0x00aa88, transparent: true, opacity: 0.6, shininess: 100 })
+  new THREE.MeshPhongMaterial({ color: 0x00aa88, transparent: true, opacity: 0.2, shininess: 100 })
 );
 saltWater.rotation.x = -Math.PI / 2;
 saltWater.position.set(50, 10, 0);
@@ -328,8 +329,8 @@ function playVictoryAnimation() {
     const ease = 1 - Math.pow(1 - wp, 3);
     freshWater.position.x = waterStartFresh.x - ease * 130;
     saltWater.position.x  = waterStartSalt.x  + ease * 130;
-    freshWater.material.opacity = 0.5 * (1 - wp * 0.7);
-    saltWater.material.opacity  = 0.6 * (1 - wp * 0.7);
+    freshWater.material.opacity = 0.15 * (1 - wp * 0.7);
+    saltWater.material.opacity  = 0.2 * (1 - wp * 0.7);
 
     const sp = Math.min(1, t / 2.5);
     const sEase = 1 - Math.pow(1 - sp, 2);
@@ -374,10 +375,10 @@ function createGull() {
 }
 
 // --- Игроки ---
-const playerGeo = new THREE.BoxGeometry(1, 2, 1);
+const playerGeo = new THREE.BoxGeometry(1.5, 2.5, 1.5); // Сделали кубик чуть больше
 const playerMeshes = new Map();
 const treasureMeshes = new Map();
-const treasureGeo = new THREE.BoxGeometry(1, 1, 1);
+const treasureGeo = new THREE.BoxGeometry(1.2, 1.2, 1.2);
 const treasureColors = { coin: 0xffd700, pearl: 0xf0f0ff, chest: 0x8B4513 };
 
 let myId = null;
@@ -750,11 +751,11 @@ function animate() {
       });
     }
 
-    // --- ИСПРАВЛЕННАЯ КАМЕРА ---
+    // --- ИСПРАВЛЕННАЯ КАМЕРА (теперь ближе) ---
     camera.position.lerp(new THREE.Vector3(
-      myPlayer.position.x + 15,
-      myPlayer.position.y + 35,
-      myPlayer.position.z + 15
+      myPlayer.position.x + 10,
+      myPlayer.position.y + 20,
+      myPlayer.position.z + 10
     ), 0.1);
     camera.lookAt(myPlayer.position);
     // ---------------------------
