@@ -4,8 +4,10 @@ const socket = io();
 
 // --- Сцена ---
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x87CEEB); 
-scene.fog = new THREE.Fog(0x87CEEB, 150, 350);
+// Темно-синий фон, как в глубине водоема
+scene.background = new THREE.Color(0x0a1930); 
+// Атмосферный туман, чтобы края карты уходили в дымку
+scene.fog = new THREE.Fog(0x0a1930, 50, 200);
 
 const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1000);
 camera.rotation.order = 'YXZ'; 
@@ -19,17 +21,12 @@ const crosshair = document.createElement('div');
 crosshair.style.cssText = 'position:fixed;top:50%;left:50%;width:8px;height:8px;background:rgba(255,255,255,0.8);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:100;box-shadow:0 0 4px black;';
 document.body.appendChild(crosshair);
 
-const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+// Свет (немного холоднее, чтобы подчеркнуть воду)
+const ambientLight = new THREE.AmbientLight(0x4a6a8a, 1.2);
 scene.add(ambientLight);
-const dirLight = new THREE.DirectionalLight(0xfffaed, 1.5);
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
 dirLight.position.set(50, 100, 50);
 dirLight.castShadow = true;
-dirLight.shadow.mapSize.width = 2048;
-dirLight.shadow.mapSize.height = 2048;
-dirLight.shadow.camera.left = -100;
-dirLight.shadow.camera.right = 100;
-dirLight.shadow.camera.top = 100;
-dirLight.shadow.camera.bottom = -100;
 scene.add(dirLight);
 
 const world = new THREE.Group();
@@ -38,17 +35,17 @@ scene.add(world);
 // 1. Дно озера
 const sand = new THREE.Mesh(
   new THREE.PlaneGeometry(200, 200),
-  new THREE.MeshStandardMaterial({ color: 0xeeddcc })
+  new THREE.MeshStandardMaterial({ color: 0x8a7a6a }) // Более темный песок
 );
 sand.rotation.x = -Math.PI / 2;
 sand.receiveShadow = true;
 world.add(sand);
 
-// 2. Лес
+// 2. Лес (деревья)
 const trunkGeo = new THREE.CylinderGeometry(0.8, 1.2, 4, 8);
-const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033 });
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2a20 });
 const leavesGeo = new THREE.ConeGeometry(3.5, 7, 8);
-const leavesMat = new THREE.MeshStandardMaterial({ color: 0x228B22 });
+const leavesMat = new THREE.MeshStandardMaterial({ color: 0x1a4d2e });
 
 function createTree(x, z) {
   const tree = new THREE.Group();
@@ -67,47 +64,56 @@ function createTree(x, z) {
 }
 
 for (let i = -90; i <= 90; i += 12) {
-  if (Math.abs(i) > 20) createTree(i, -95);
+  createTree(i, -95);
   createTree(i, 95);
   createTree(-95, i);
   createTree(95, i);
 }
-for (let i = 0; i < 30; i++) {
+for (let i = 0; i < 40; i++) {
   const angle = Math.random() * Math.PI * 2;
   const dist = 100 + Math.random() * 30;
   createTree(Math.cos(angle) * dist, Math.sin(angle) * dist);
 }
 
-// 3. Озеро
+// 3. Вода (Насыщенный синий цвет)
 const lakeWater = new THREE.Mesh(
   new THREE.PlaneGeometry(190, 190),
-  new THREE.MeshPhongMaterial({ color: 0x33bbff, transparent: true, opacity: 0.4, shininess: 120 })
+  new THREE.MeshPhongMaterial({ 
+    color: 0x0088ff,       // Яркий синий
+    transparent: true, 
+    opacity: 0.65,         // Более плотная, чтобы было видно цвет
+    shininess: 100,
+    side: THREE.DoubleSide // Видно с обеих сторон
+  })
 );
 lakeWater.rotation.x = -Math.PI / 2;
 lakeWater.position.set(0, 10, 0);
 world.add(lakeWater);
 
-// --- Зона сдачи ---
-let dumpZoneData = { x: 0, z: -95, radius: 15 };
+// --- Зона сдачи (Песчаный берег) ---
+let dumpZoneData = { x: 0, z: -80, radius: 18 }; // Перенесли ближе к центру
 let dumpZoneRing = null;
 
 function createDumpZone() {
+  // Песчаный пятак
   const shore = new THREE.Mesh(
     new THREE.CircleGeometry(dumpZoneData.radius, 32),
-    new THREE.MeshStandardMaterial({ color: 0xe6c280 })
+    new THREE.MeshStandardMaterial({ color: 0xd4b886 })
   );
   shore.rotation.x = -Math.PI / 2;
   shore.position.set(dumpZoneData.x, 0.06, dumpZoneData.z);
   world.add(shore);
 
+  // Светящееся кольцо
   dumpZoneRing = new THREE.Mesh(
-    new THREE.RingGeometry(dumpZoneData.radius - 1, dumpZoneData.radius, 48),
-    new THREE.MeshBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+    new THREE.RingGeometry(dumpZoneData.radius - 1.5, dumpZoneData.radius, 48),
+    new THREE.MeshBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.6, side: THREE.DoubleSide })
   );
   dumpZoneRing.rotation.x = -Math.PI / 2;
   dumpZoneRing.position.set(dumpZoneData.x, 0.08, dumpZoneData.z);
   world.add(dumpZoneRing);
 
+  // Текст
   const c = document.createElement('canvas');
   c.width = 512; c.height = 128;
   const g = c.getContext('2d');
@@ -118,8 +124,8 @@ function createDumpZone() {
   g.fillText('СБРОС ВОДЫ', 256, 64);
   const tex = new THREE.CanvasTexture(c);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
-  sprite.scale.set(14, 3.5, 1);
-  sprite.position.set(dumpZoneData.x, 5.5, dumpZoneData.z);
+  sprite.scale.set(16, 4, 1);
+  sprite.position.set(dumpZoneData.x, 6, dumpZoneData.z);
   world.add(sprite);
 }
 
@@ -307,7 +313,7 @@ function playVictoryAnimation() {
     const wp = Math.min(1, t / 2.5);
     const ease = 1 - Math.pow(1 - wp, 3);
     lakeWater.position.y = 10 - ease * 15;
-    lakeWater.material.opacity = 0.4 * (1 - wp);
+    lakeWater.material.opacity = 0.65 * (1 - wp);
 
     const sp = Math.min(1, t / 2.5);
     const sEase = 1 - Math.pow(1 - sp, 2);
@@ -372,8 +378,7 @@ socket.on('init', (data) => {
   state.coins = data.coins;
   state.upgrades = data.upgrades;
   state.upgradeDefs = data.upgradeDefs;
-  // СТРАХОВКА: если сервер прислал старые данные, берем координаты по умолчанию
-  dumpZoneData = data.dumpZone || { x: 0, z: -95, radius: 15 };
+  dumpZoneData = data.dumpZone || { x: 0, z: -80, radius: 18 };
 
   myBucket.capacity = data.bucketCapacity;
   myBucket.pumpSpeed = data.pumpSpeed;
