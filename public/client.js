@@ -8,6 +8,8 @@ scene.background = new THREE.Color(0x87CEEB);
 scene.fog = new THREE.Fog(0x87CEEB, 100, 300);
 
 const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1000);
+camera.rotation.order = 'YXZ'; // Важно для FPS камеры
+
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
@@ -393,53 +395,41 @@ const state = {
 
 const myBucket = { fill: 0, capacity: 300, pumpSpeed: 30, type: null, dumping: false };
 
-// --- ИСПРАВЛЕНО: Теперь используем e.code (физические кнопки) ---
+// --- УПРАВЛЕНИЕ ОТ ПЕРВОГО ЛИЦА ---
 const keys = { KeyW: false, KeyA: false, KeyS: false, KeyD: false, Space: false };
 let lastDrinkSent = 0;
+
+let yaw = 0;   // Влево-вправо
+let pitch = 0; // Вверх-вниз
+const PI_2 = Math.PI / 2;
+
+// Захват мыши при клике
+document.body.addEventListener('click', () => {
+  if (!document.pointerLockElement) {
+    document.body.requestPointerLock();
+  }
+});
+
+// Вращение камеры мышкой
+document.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement === document.body) {
+    yaw -= e.movementX * 0.002;
+    pitch -= e.movementY * 0.002;
+    // Ограничиваем взгляд по вертикали, чтобы не переворачивался
+    pitch = Math.max(-PI_2 + 0.1, Math.min(PI_2 - 0.1, pitch));
+  }
+});
 
 addEventListener('keydown', (e) => {
   if (e.code in keys) {
     keys[e.code] = true;
-    if (e.code === 'Space') e.preventDefault(); // Чтобы страница не скроллилась
+    if (e.code === 'Space') e.preventDefault();
   }
 });
 addEventListener('keyup', (e) => {
   if (e.code in keys) keys[e.code] = false;
 });
-
-// --- УПРАВЛЕНИЕ КАМЕРОЙ МЫШКОЙ ---
-let camAngle = Math.PI / 4; // Угол поворота камеры
-let camDistance = 25;       // Дистанция камеры
-let camHeight = 15;         // Высота камеры
-
-let isDragging = false;
-let prevX = 0;
-
-// Зажимаем мышь для вращения
-renderer.domElement.addEventListener('mousedown', (e) => {
-  isDragging = true;
-  prevX = e.clientX;
-});
-
-window.addEventListener('mouseup', () => {
-  isDragging = false;
-});
-
-// Вращаем камеру
-window.addEventListener('mousemove', (e) => {
-  if (isDragging) {
-    camAngle -= (e.clientX - prevX) * 0.005;
-    prevX = e.clientX;
-  }
-});
-
-// Колесико мыши для зума
-renderer.domElement.addEventListener('wheel', (e) => {
-  e.preventDefault();
-  camDistance = Math.max(15, Math.min(50, camDistance + e.deltaY * 0.02));
-}, { passive: false });
-
-// -------------------------------------------------------------
+// -----------------------------------
 
 // --- Сеть ---
 socket.on('init', (data) => {
@@ -459,12 +449,15 @@ socket.on('init', (data) => {
   renderShop();
 
   const me = data.players[myId];
+  
+  // Создаем своего игрока (он будет невидимым для нас, так как мы смотрим его глазами)
   myPlayer = new THREE.Mesh(
     playerGeo,
     new THREE.MeshStandardMaterial({ color: new THREE.Color(me.color) })
   );
   myPlayer.castShadow = true;
-  myPlayer.position.set(me.x, me.y + 1, me.z);
+  myPlayer.position.set(me.x, me.y + 1.25, me.z); // Подняли на уровень глаз
+  myPlayer.visible = false; // Прячем свой кубик
   world.add(myPlayer);
   playerMeshes.set(myId, myPlayer);
 
@@ -486,7 +479,12 @@ socket.on('playerJoined', (d) => addPlayerMesh(d.id, d.player));
 
 socket.on('playerMoved', (d) => {
   const m = playerMeshes.get(d.id);
-  if (m) m.position.lerp(new THREE.Vector3(d.position.x, d.position.y + 1, d.position.z), 0.3);
+  if (m) {
+    m.position.lerp(new THREE.Vector3(d.position.x, d.position.y + 1, d.position.z), 0.3);
+    if (d.position.rotY !== undefined) {
+      m.rotation.y = d.position.rotY;
+    }
+  }
 });
 
 socket.on('playerLeft', (id) => {
@@ -604,6 +602,7 @@ function addPlayerMesh(id, data) {
   );
   m.castShadow = true;
   m.position.set(data.x, data.y + 1, data.z);
+  if (data.rotY !== undefined) m.rotation.y = data.rotY;
   world.add(m);
   playerMeshes.set(id, m);
 }
@@ -719,6 +718,9 @@ function toast(msg) {
 
 // --- Игровой цикл ---
 const clock = new THREE.Clock();
+const forward = new THREE.Vector3();
+const right = new THREE.Vector3();
+const moveVec = new THREE.Vector3();
 
 function animate() {
   requestAnimationFrame(animate);
@@ -767,13 +769,26 @@ function animate() {
 
   if (myPlayer) {
     const speedLvl = state.upgrades.speed;
-    const speed = 10 * (1 + speedLvl * 0.15) * dt;
-    let moved = false;
+    const speed = 12 * (1 + speedLvl * 0.15) * dt;
 
-    if (keys.KeyW) { myPlayer.position.z -= speed; moved = true; }
-    if (keys.KeyS) { myPlayer.position.z += speed; moved = true; }
-    if (keys.KeyA) { myPlayer.position.x -= speed; moved = true; }
-    if (keys.KeyD) { myPlayer.position.x += speed; moved = true; }
+    // Векторы направления (куда смотрит камера)
+    forward.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+    right.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
+
+    moveVec.set(0, 0, 0);
+
+    if (keys.KeyW) moveVec.add(forward);
+    if (keys.KeyS) moveVec.sub(forward);
+    if (keys.KeyD) moveVec.add(right);
+    if (keys.KeyA) moveVec.sub(right);
+
+    let moved = false;
+    if (moveVec.lengthSq() > 0) {
+      moveVec.normalize();
+      myPlayer.position.x += moveVec.x * speed;
+      myPlayer.position.z += moveVec.z * speed;
+      moved = true;
+    }
 
     myPlayer.position.x = Math.max(-95, Math.min(95, myPlayer.position.x));
     myPlayer.position.z = Math.max(-95, Math.min(95, myPlayer.position.z));
@@ -781,22 +796,15 @@ function animate() {
     if (moved) {
       socket.emit('move', {
         x: myPlayer.position.x,
-        y: myPlayer.position.y - 1,
+        y: myPlayer.position.y - 1.25,
         z: myPlayer.position.z,
+        rotY: yaw // Отправляем поворот другим
       });
     }
 
-    // --- ОБНОВЛЕННАЯ КАМЕРА С ВРАЩЕНИЕМ ---
-    const offsetX = Math.sin(camAngle) * camDistance;
-    const offsetZ = Math.cos(camAngle) * camDistance;
-    
-    camera.position.lerp(new THREE.Vector3(
-      myPlayer.position.x + offsetX,
-      myPlayer.position.y + camHeight,
-      myPlayer.position.z + offsetZ
-    ), 0.1);
-    camera.lookAt(myPlayer.position);
-    // ------------------------------------
+    // --- FPS КАМЕРА ---
+    camera.position.copy(myPlayer.position); // Камера теперь в глазах персонажа
+    camera.rotation.set(pitch, yaw, 0);      // Смотрим куда направлена мышь
 
     const currentZone = myPlayer.position.x < 0 ? 'fresh' : 'salt';
     const canDrink =
@@ -814,11 +822,6 @@ function animate() {
       if (myPlayer.position.distanceTo(mesh.position) < magnetRadius) {
         socket.emit('collectTreasure', id);
       }
-    }
-
-    if (myPlayer.material.emissive) {
-      const pct = myBucket.capacity > 0 ? myBucket.fill / myBucket.capacity : 0;
-      myPlayer.material.emissive.setRGB(pct * 0.6, pct * 0.15, 0);
     }
   }
 
