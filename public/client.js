@@ -4,8 +4,10 @@ const socket = io();
 
 // --- Сцена ---
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x87CEEB);
-scene.fog = new THREE.Fog(0x87CEEB, 100, 300);
+// Делаем небо более темным, чтобы подчеркнуть глубину
+scene.background = new THREE.Color(0x0f172a);
+// Туман сгущается ближе к краям
+scene.fog = new THREE.Fog(0x0f172a, 80, 200);
 
 const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1000);
 camera.rotation.order = 'YXZ'; 
@@ -20,8 +22,10 @@ const crosshair = document.createElement('div');
 crosshair.style.cssText = 'position:fixed;top:50%;left:50%;width:8px;height:8px;background:rgba(255,255,255,0.8);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:100;box-shadow:0 0 4px black;';
 document.body.appendChild(crosshair);
 
-scene.add(new THREE.AmbientLight(0x606080));
-const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+// Освещение
+const ambientLight = new THREE.AmbientLight(0x3a4a6a); // Холодный свет
+scene.add(ambientLight);
+const dirLight = new THREE.DirectionalLight(0xaaccff, 1.2);
 dirLight.position.set(50, 100, 50);
 dirLight.castShadow = true;
 scene.add(dirLight);
@@ -29,14 +33,47 @@ scene.add(dirLight);
 const world = new THREE.Group();
 scene.add(world);
 
+// --- СТРОИТЕЛЬСТВО ВОДОЕМА ---
+
+// 1. Дно (мокрый темный песок)
 const sand = new THREE.Mesh(
   new THREE.PlaneGeometry(200, 200),
-  new THREE.MeshStandardMaterial({ color: 0xeeddcc })
+  new THREE.MeshStandardMaterial({ color: 0x6b5b4b }) // Темнее, чем было
 );
 sand.rotation.x = -Math.PI / 2;
 sand.receiveShadow = true;
 world.add(sand);
 
+// 2. Стены резервуара (бетонные блоки по краям)
+const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x2c3e50, roughness: 0.9 });
+const wallHeight = 20;
+const wallThickness = 4;
+
+// Задняя стена
+const wallBack = new THREE.Mesh(new THREE.BoxGeometry(204, wallHeight, wallThickness), wallMaterial);
+wallBack.position.set(0, wallHeight/2, -102);
+wallBack.receiveShadow = true;
+world.add(wallBack);
+
+// Передняя стена
+const wallFront = new THREE.Mesh(new THREE.BoxGeometry(204, wallHeight, wallThickness), wallMaterial);
+wallFront.position.set(0, wallHeight/2, 102);
+wallFront.receiveShadow = true;
+world.add(wallFront);
+
+// Левая стена
+const wallLeft = new THREE.Mesh(new THREE.BoxGeometry(wallThickness, wallHeight, 200), wallMaterial);
+wallLeft.position.set(-102, wallHeight/2, 0);
+wallLeft.receiveShadow = true;
+world.add(wallLeft);
+
+// Правая стена
+const wallRight = new THREE.Mesh(new THREE.BoxGeometry(wallThickness, wallHeight, 200), wallMaterial);
+wallRight.position.set(102, wallHeight/2, 0);
+wallRight.receiveShadow = true;
+world.add(wallRight);
+
+// 3. Зоны сброса (визуальные маркеры на дне)
 const freshGround = new THREE.Mesh(
   new THREE.PlaneGeometry(100, 200),
   new THREE.MeshBasicMaterial({ color: 0x00aaff, transparent: true, opacity: 0.15 })
@@ -53,9 +90,10 @@ saltGround.rotation.x = -Math.PI / 2;
 saltGround.position.set(50, 0.02, 0);
 world.add(saltGround);
 
+// 4. Вода (два слоя)
 const freshWater = new THREE.Mesh(
   new THREE.PlaneGeometry(100, 200),
-  new THREE.MeshPhongMaterial({ color: 0x33bbff, transparent: true, opacity: 0.15, shininess: 100 })
+  new THREE.MeshPhongMaterial({ color: 0x33bbff, transparent: true, opacity: 0.25, shininess: 100 })
 );
 freshWater.rotation.x = -Math.PI / 2;
 freshWater.position.set(-50, 10, 0);
@@ -63,7 +101,7 @@ world.add(freshWater);
 
 const saltWater = new THREE.Mesh(
   new THREE.PlaneGeometry(100, 200),
-  new THREE.MeshPhongMaterial({ color: 0x00aa88, transparent: true, opacity: 0.2, shininess: 100 })
+  new THREE.MeshPhongMaterial({ color: 0x00aa88, transparent: true, opacity: 0.3, shininess: 100 })
 );
 saltWater.rotation.x = -Math.PI / 2;
 saltWater.position.set(50, 10, 0);
@@ -335,8 +373,8 @@ function playVictoryAnimation() {
     const ease = 1 - Math.pow(1 - wp, 3);
     freshWater.position.x = waterStartFresh.x - ease * 130;
     saltWater.position.x  = waterStartSalt.x  + ease * 130;
-    freshWater.material.opacity = 0.15 * (1 - wp * 0.7);
-    saltWater.material.opacity  = 0.2 * (1 - wp * 0.7);
+    freshWater.material.opacity = 0.25 * (1 - wp * 0.7);
+    saltWater.material.opacity  = 0.3 * (1 - wp * 0.7);
 
     const sp = Math.min(1, t / 2.5);
     const sEase = 1 - Math.pow(1 - sp, 2);
