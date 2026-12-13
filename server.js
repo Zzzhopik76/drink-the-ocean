@@ -23,8 +23,9 @@ const UPGRADES = {
 const BASE_BUCKET    = 300;
 const BASE_PUMP      = 30;
 const BASE_DUMP_RATE = 120;
-const FRESH_MULT     = 1.0;
-const SALT_MULT      = 1.5;
+
+// ЗОНА СДАЧИ ТЕПЕРЬ БЛИЖЕ (z = -80 вместо -95)
+const DUMP_ZONE = { x: 0, z: -80, radius: 18 };
 
 const BOSS_THRESHOLD   = 0.05;
 const BOSS_LOCK_HP     = 5000;
@@ -35,11 +36,6 @@ const WAVE_GROWTH      = 2.2;
 const WAVE_STEAL_PCT   = 0.25;
 const WAVE_KNOCKBACK   = 15;
 const BOSS_DAMAGE_MULT = 2.0;
-
-const DUMP_ZONES = {
-  fresh: { x: -40, z: 0, radius: 7, type: 'fresh' },
-  salt:  { x:  50, z: 0, radius: 7, type: 'salt'  },
-};
 
 const WORLD = {
   totalWater: 12000,
@@ -77,29 +73,22 @@ function buildShopState() {
   };
 }
 
-function getZoneType(x) { return x < 0 ? 'fresh' : 'salt'; }
-
 function inBossZone(p) {
   if (!WORLD.boss || !WORLD.boss.active) return false;
   const b = WORLD.boss;
   return Math.hypot(p.x - b.x, p.z - b.z) <= b.radius;
 }
 
-function findMatchingDumpZone(p) {
-  if (!p.bucketType) return null;
-  const zone = DUMP_ZONES[p.bucketType];
-  if (!zone) return null;
-  if (Math.hypot(p.x - zone.x, p.z - zone.z) <= zone.radius) return zone;
-  return null;
+function inDumpZone(p) {
+  return Math.hypot(p.x - DUMP_ZONE.x, p.z - DUMP_ZONE.z) <= DUMP_ZONE.radius;
 }
 
 function buildBucketState(p) {
-  const dumping = p.bucketFill > 0 && (!!findMatchingDumpZone(p) || inBossZone(p));
+  const dumping = p.bucketFill > 0 && (inDumpZone(p) || inBossZone(p));
   return {
     bucketFill: p.bucketFill,
     bucketCapacity: bucketCapacity(),
     pumpSpeed: pumpSpeed(),
-    bucketType: p.bucketType,
     dumping,
   };
 }
@@ -153,13 +142,12 @@ const TREASURE_VALUE = { coin: 10, pearl: 25, chest: 50 };
 
 io.on('connection', (socket) => {
   WORLD.players[socket.id] = {
-    x: -20 + Math.random() * 10,
+    x: (Math.random() - 0.5) * 20,
     y: 0,
-    z: (Math.random() - 0.5) * 10,
+    z: (Math.random() - 0.5) * 20,
     color: `hsl(${Math.random() * 360}, 70%, 55%)`,
     name: `Игрок_${socket.id.substr(0, 4)}`,
     bucketFill: 0,
-    bucketType: null,
   };
 
   socket.emit('init', {
@@ -167,7 +155,7 @@ io.on('connection', (socket) => {
     players: WORLD.players,
     treasures: WORLD.treasures,
     myId: socket.id,
-    dumpZones: DUMP_ZONES,
+    dumpZone: DUMP_ZONE,
     bucketState: buildBucketState(WORLD.players[socket.id]),
     bossState: serializeBoss(),
     ...buildShopState(),
@@ -188,18 +176,7 @@ io.on('connection', (socket) => {
 
     const p = WORLD.players[socket.id];
     if (!p) return;
-    if (findMatchingDumpZone(p) || inBossZone(p)) return;
-
-    const zoneType = getZoneType(p.x);
-    if (p.bucketType === null) p.bucketType = zoneType;
-    else if (p.bucketType !== zoneType) {
-      socket.emit('bucketError', {
-        message: p.bucketType === 'fresh'
-          ? 'В баке пресная вода — сбрось её в пресной зоне'
-          : 'В баке солёная вода — сбрось её в солёной зоне',
-      });
-      return;
-    }
+    if (inDumpZone(p) || inBossZone(p)) return;
 
     const cap = bucketCapacity();
     if (p.bucketFill >= cap) {
@@ -292,7 +269,7 @@ setInterval(() => {
           p.x = Math.max(-95, Math.min(95, b.x + Math.cos(angle) * WAVE_KNOCKBACK));
           p.z = Math.max(-95, Math.min(95, b.z + Math.sin(angle) * WAVE_KNOCKBACK));
           p.bucketFill = Math.max(0, p.bucketFill * (1 - WAVE_STEAL_PCT));
-          if (p.bucketFill <= 0.01) { p.bucketFill = 0; p.bucketType = null; }
+          if (p.bucketFill <= 0.01) p.bucketFill = 0;
           io.emit('playerMoved', { id, position: { x: p.x, y: p.y, z: p.z } });
           io.to(id).emit('bossHit');
           io.to(id).emit('bucketState', buildBucketState(p));
@@ -310,9 +287,8 @@ setInterval(() => {
 
   for (const [id, p] of Object.entries(WORLD.players)) {
     if (p.bucketFill <= 0) {
-      if (p.bucketType !== null) {
+      if (p.bucketFill !== 0) {
         p.bucketFill = 0;
-        p.bucketType = null;
         io.to(id).emit('bucketState', buildBucketState(p));
       }
       continue;
@@ -320,20 +296,14 @@ setInterval(() => {
 
     if (inBossZone(p) && WORLD.boss && WORLD.boss.active) {
       const b = WORLD.boss;
-      const rate = dumpRate();
-      const drain = Math.min(rate * 0.1, p.bucketFill);
+      const drain = Math.min(dumpRate() * 0.1, p.bucketFill);
       p.bucketFill -= drain;
-
-      // ДОБАВЛЯЕМ МОНЕТЫ ЗА СБРОС В БОССА
       WORLD.coins += drain * 0.15 * coinMult;
       waterDirty = true;
 
-      const mult = p.bucketType === 'salt' ? SALT_MULT : FRESH_MULT;
-      const damage = drain * mult * BOSS_DAMAGE_MULT;
-
       if (b.currentLock < b.locks.length) {
         const lock = b.locks[b.currentLock];
-        lock.hp = Math.max(0, lock.hp - damage);
+        lock.hp = Math.max(0, lock.hp - (drain * BOSS_DAMAGE_MULT));
 
         if (lock.hp <= 0) {
           lock.defeated = true;
@@ -351,30 +321,23 @@ setInterval(() => {
           io.emit('bossUpdate', serializeBoss());
         }
       }
-
-      if (p.bucketFill <= 0.01) { p.bucketFill = 0; p.bucketType = null; }
+      if (p.bucketFill <= 0.01) p.bucketFill = 0;
       io.to(id).emit('bucketState', buildBucketState(p));
       continue;
     }
 
-    const zone = findMatchingDumpZone(p);
-    if (!zone) continue;
+    if (inDumpZone(p)) {
+      const drain = Math.min(dumpRate() * 0.1, p.bucketFill);
+      p.bucketFill -= drain;
+      WORLD.coins += drain * 0.1 * coinMult;
+      waterDirty = true;
 
-    const rate = dumpRate();
-    const drain = Math.min(rate * 0.1, p.bucketFill);
-    p.bucketFill -= drain;
-
-    // ДОБАВЛЯЕМ МОНЕТЫ ЗА СБРОС В ОБЫЧНУЮ ЗОНУ (за каждые 10 литров = 1 монета)
-    WORLD.coins += drain * 0.1 * coinMult;
-    waterDirty = true;
-
-    if (!WORLD.boss || !WORLD.boss.active) {
-      const mult = p.bucketType === 'salt' ? SALT_MULT : FRESH_MULT;
-      WORLD.currentWater = Math.max(0, WORLD.currentWater - drain * mult);
+      if (!WORLD.boss || !WORLD.boss.active) {
+        WORLD.currentWater = Math.max(0, WORLD.currentWater - drain);
+      }
+      if (p.bucketFill <= 0.01) p.bucketFill = 0;
+      io.to(id).emit('bucketState', buildBucketState(p));
     }
-
-    if (p.bucketFill <= 0.01) { p.bucketFill = 0; p.bucketType = null; }
-    io.to(id).emit('bucketState', buildBucketState(p));
   }
 }, 100);
 
@@ -390,7 +353,7 @@ setInterval(() => {
     waterLevel: WORLD.currentWater / WORLD.totalWater,
     treasures: WORLD.treasures,
     playerBuckets: buckets,
-    coins: Math.floor(WORLD.coins) // Отправляем монеты всем игрокам
+    coins: Math.floor(WORLD.coins)
   });
 }, 150);
 
