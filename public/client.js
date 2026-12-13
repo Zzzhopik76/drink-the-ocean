@@ -46,7 +46,6 @@ saltGround.rotation.x = -Math.PI / 2;
 saltGround.position.set(50, 0.02, 0);
 world.add(saltGround);
 
-// СДЕЛАЛИ ВОДУ ПРОЗРАЧНОЙ (было 0.5 и 0.6, стало 0.15 и 0.2)
 const freshWater = new THREE.Mesh(
   new THREE.PlaneGeometry(100, 200),
   new THREE.MeshPhongMaterial({ color: 0x33bbff, transparent: true, opacity: 0.15, shininess: 100 })
@@ -375,7 +374,7 @@ function createGull() {
 }
 
 // --- Игроки ---
-const playerGeo = new THREE.BoxGeometry(1.5, 2.5, 1.5); // Сделали кубик чуть больше
+const playerGeo = new THREE.BoxGeometry(1.5, 2.5, 1.5);
 const playerMeshes = new Map();
 const treasureMeshes = new Map();
 const treasureGeo = new THREE.BoxGeometry(1.2, 1.2, 1.2);
@@ -394,18 +393,20 @@ const state = {
 
 const myBucket = { fill: 0, capacity: 300, pumpSpeed: 30, type: null, dumping: false };
 
-const keys = { w: false, a: false, s: false, d: false, ' ': false };
+// --- ИСПРАВЛЕНО: Теперь используем e.code (физические кнопки) ---
+const keys = { KeyW: false, KeyA: false, KeyS: false, KeyD: false, Space: false };
 let lastDrinkSent = 0;
 
 addEventListener('keydown', (e) => {
-  const k = e.key.toLowerCase();
-  if (k in keys) keys[k] = true;
-  if (e.key === ' ') e.preventDefault();
+  if (e.code in keys) {
+    keys[e.code] = true;
+    if (e.code === 'Space') e.preventDefault(); // Чтобы страница не скроллилась
+  }
 });
 addEventListener('keyup', (e) => {
-  const k = e.key.toLowerCase();
-  if (k in keys) keys[k] = false;
+  if (e.code in keys) keys[e.code] = false;
 });
+// -------------------------------------------------------------
 
 // --- Сеть ---
 socket.on('init', (data) => {
@@ -735,10 +736,13 @@ function animate() {
     const speedLvl = state.upgrades.speed;
     const speed = 10 * (1 + speedLvl * 0.15) * dt;
     let moved = false;
-    if (keys.w) { myPlayer.position.z -= speed; moved = true; }
-    if (keys.s) { myPlayer.position.z += speed; moved = true; }
-    if (keys.a) { myPlayer.position.x -= speed; moved = true; }
-    if (keys.d) { myPlayer.position.x += speed; moved = true; }
+
+    // --- ИСПРАВЛЕНО: Используем новые клавиши ---
+    if (keys.KeyW) { myPlayer.position.z -= speed; moved = true; }
+    if (keys.KeyS) { myPlayer.position.z += speed; moved = true; }
+    if (keys.KeyA) { myPlayer.position.x -= speed; moved = true; }
+    if (keys.KeyD) { myPlayer.position.x += speed; moved = true; }
+    // ----------------------------------------------
 
     myPlayer.position.x = Math.max(-95, Math.min(95, myPlayer.position.x));
     myPlayer.position.z = Math.max(-95, Math.min(95, myPlayer.position.z));
@@ -751,14 +755,12 @@ function animate() {
       });
     }
 
-    // --- ИСПРАВЛЕННАЯ КАМЕРА (теперь ближе) ---
     camera.position.lerp(new THREE.Vector3(
       myPlayer.position.x + 10,
       myPlayer.position.y + 20,
       myPlayer.position.z + 10
     ), 0.1);
     camera.lookAt(myPlayer.position);
-    // ---------------------------
 
     const currentZone = myPlayer.position.x < 0 ? 'fresh' : 'salt';
     const canDrink =
@@ -766,10 +768,12 @@ function animate() {
       !myBucket.dumping &&
       (myBucket.type === null || myBucket.type === currentZone);
 
-    if (keys[' '] && canDrink && now - lastDrinkSent > 50) {
+    // --- ИСПРАВЛЕНО: Пробел теперь тоже по коду ---
+    if (keys.Space && canDrink && now - lastDrinkSent > 50) {
       socket.emit('drink');
       lastDrinkSent = now;
     }
+    // ----------------------------------------------
 
     const magnetRadius = 2 + state.upgrades.magnet;
     for (const [id, mesh] of treasureMeshes) {
