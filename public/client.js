@@ -15,12 +15,10 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 
-// Прицел
 const crosshair = document.createElement('div');
 crosshair.style.cssText = 'position:fixed;top:50%;left:50%;width:8px;height:8px;background:rgba(255,255,255,0.8);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:100;box-shadow:0 0 4px black;';
 document.body.appendChild(crosshair);
 
-// Свет
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
 scene.add(ambientLight);
 const dirLight = new THREE.DirectionalLight(0xfffaed, 1.5);
@@ -374,7 +372,8 @@ socket.on('init', (data) => {
   state.coins = data.coins;
   state.upgrades = data.upgrades;
   state.upgradeDefs = data.upgradeDefs;
-  dumpZoneData = data.dumpZone;
+  // СТРАХОВКА: если сервер прислал старые данные, берем координаты по умолчанию
+  dumpZoneData = data.dumpZone || { x: 0, z: -95, radius: 15 };
 
   myBucket.capacity = data.bucketCapacity;
   myBucket.pumpSpeed = data.pumpSpeed;
@@ -385,12 +384,14 @@ socket.on('init', (data) => {
   renderShop();
 
   const me = data.players[myId];
-  myPlayer = new THREE.Mesh(playerGeo, new THREE.MeshStandardMaterial({ color: new THREE.Color(me.color) }));
-  myPlayer.castShadow = true;
-  myPlayer.position.set(me.x, me.y + 1.25, me.z); 
-  myPlayer.visible = false; 
-  world.add(myPlayer);
-  playerMeshes.set(myId, myPlayer);
+  if (me) {
+    myPlayer = new THREE.Mesh(playerGeo, new THREE.MeshStandardMaterial({ color: new THREE.Color(me.color) }));
+    myPlayer.castShadow = true;
+    myPlayer.position.set(me.x, me.y + 1.25, me.z); 
+    myPlayer.visible = false; 
+    world.add(myPlayer);
+    playerMeshes.set(myId, myPlayer);
+  }
 
   for (const [id, p] of Object.entries(data.players)) {
     if (id !== myId) addPlayerMesh(id, p);
