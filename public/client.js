@@ -406,6 +406,39 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => {
   if (e.code in keys) keys[e.code] = false;
 });
+
+// --- УПРАВЛЕНИЕ КАМЕРОЙ МЫШКОЙ ---
+let camAngle = Math.PI / 4; // Угол поворота камеры
+let camDistance = 25;       // Дистанция камеры
+let camHeight = 15;         // Высота камеры
+
+let isDragging = false;
+let prevX = 0;
+
+// Зажимаем мышь для вращения
+renderer.domElement.addEventListener('mousedown', (e) => {
+  isDragging = true;
+  prevX = e.clientX;
+});
+
+window.addEventListener('mouseup', () => {
+  isDragging = false;
+});
+
+// Вращаем камеру
+window.addEventListener('mousemove', (e) => {
+  if (isDragging) {
+    camAngle -= (e.clientX - prevX) * 0.005;
+    prevX = e.clientX;
+  }
+});
+
+// Колесико мыши для зума
+renderer.domElement.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  camDistance = Math.max(15, Math.min(50, camDistance + e.deltaY * 0.02));
+}, { passive: false });
+
 // -------------------------------------------------------------
 
 // --- Сеть ---
@@ -737,12 +770,10 @@ function animate() {
     const speed = 10 * (1 + speedLvl * 0.15) * dt;
     let moved = false;
 
-    // --- ИСПРАВЛЕНО: Используем новые клавиши ---
     if (keys.KeyW) { myPlayer.position.z -= speed; moved = true; }
     if (keys.KeyS) { myPlayer.position.z += speed; moved = true; }
     if (keys.KeyA) { myPlayer.position.x -= speed; moved = true; }
     if (keys.KeyD) { myPlayer.position.x += speed; moved = true; }
-    // ----------------------------------------------
 
     myPlayer.position.x = Math.max(-95, Math.min(95, myPlayer.position.x));
     myPlayer.position.z = Math.max(-95, Math.min(95, myPlayer.position.z));
@@ -755,12 +786,17 @@ function animate() {
       });
     }
 
+    // --- ОБНОВЛЕННАЯ КАМЕРА С ВРАЩЕНИЕМ ---
+    const offsetX = Math.sin(camAngle) * camDistance;
+    const offsetZ = Math.cos(camAngle) * camDistance;
+    
     camera.position.lerp(new THREE.Vector3(
-      myPlayer.position.x + 10,
-      myPlayer.position.y + 20,
-      myPlayer.position.z + 10
+      myPlayer.position.x + offsetX,
+      myPlayer.position.y + camHeight,
+      myPlayer.position.z + offsetZ
     ), 0.1);
     camera.lookAt(myPlayer.position);
+    // ------------------------------------
 
     const currentZone = myPlayer.position.x < 0 ? 'fresh' : 'salt';
     const canDrink =
@@ -768,12 +804,10 @@ function animate() {
       !myBucket.dumping &&
       (myBucket.type === null || myBucket.type === currentZone);
 
-    // --- ИСПРАВЛЕНО: Пробел теперь тоже по коду ---
     if (keys.Space && canDrink && now - lastDrinkSent > 50) {
       socket.emit('drink');
       lastDrinkSent = now;
     }
-    // ----------------------------------------------
 
     const magnetRadius = 2 + state.upgrades.magnet;
     for (const [id, mesh] of treasureMeshes) {
