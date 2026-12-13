@@ -750,12 +750,14 @@ function animate() {
       });
     }
 
+    // --- ИСПРАВЛЕННАЯ КАМЕРА ---
     camera.position.lerp(new THREE.Vector3(
-      myPlayer.position.x + 10,
-      myPlayer.position.y + 10,
-      myPlayer.position.z + 10
+      myPlayer.position.x + 15,
+      myPlayer.position.y + 35,
+      myPlayer.position.z + 15
     ), 0.1);
     camera.lookAt(myPlayer.position);
+    // ---------------------------
 
     const currentZone = myPlayer.position.x < 0 ? 'fresh' : 'salt';
     const canDrink =
