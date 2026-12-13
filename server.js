@@ -17,7 +17,7 @@ const UPGRADES = {
   dumpSpeed:  { name: 'Сброс',           maxLevel: 8,  baseCost: 60,  desc: '+60 л/с к скорости сброса' },
   speed:      { name: 'Скорость бега',   maxLevel: 10, baseCost: 60,  desc: '+15% к скорости движения' },
   magnet:     { name: 'Магнит',          maxLevel: 5,  baseCost: 80,  desc: '+1 к радиусу сбора сокровищ' },
-  multiplier: { name: 'Множитель',       maxLevel: 5,  baseCost: 100, desc: '+25% монет с сокровищ' },
+  multiplier: { name: 'Множитель',       maxLevel: 5,  baseCost: 100, desc: '+25% монет с сокровищ и сброса' },
 };
 
 const BASE_BUCKET    = 300;
@@ -66,7 +66,7 @@ function costFor(key) {
 
 function buildShopState() {
   return {
-    coins: WORLD.coins,
+    coins: Math.floor(WORLD.coins),
     upgrades: { ...WORLD.upgrades },
     upgradeDefs: Object.fromEntries(
       Object.entries(UPGRADES).map(([k, v]) => [k, { ...v, cost: costFor(k) }])
@@ -228,7 +228,7 @@ io.on('connection', (socket) => {
     WORLD.coins += earned;
 
     io.emit('treasureCollected', {
-      id: treasureId, coins: earned, total: WORLD.coins, treasures: WORLD.treasures,
+      id: treasureId, coins: earned, total: Math.floor(WORLD.coins), treasures: WORLD.treasures,
     });
 
     setTimeout(spawnTreasure, 3000);
@@ -239,7 +239,7 @@ io.on('connection', (socket) => {
     if (WORLD.upgrades[key] >= UPGRADES[key].maxLevel) return;
     const cost = costFor(key);
     if (cost === null) return;
-    if (WORLD.coins < cost) {
+    if (Math.floor(WORLD.coins) < cost) {
       socket.emit('shopError', { message: 'Недостаточно монет' });
       return;
     }
@@ -306,6 +306,8 @@ setInterval(() => {
     }
   }
 
+  const coinMult = 1 + WORLD.upgrades.multiplier * 0.25;
+
   for (const [id, p] of Object.entries(WORLD.players)) {
     if (p.bucketFill <= 0) {
       if (p.bucketType !== null) {
@@ -321,6 +323,10 @@ setInterval(() => {
       const rate = dumpRate();
       const drain = Math.min(rate * 0.1, p.bucketFill);
       p.bucketFill -= drain;
+
+      // ДОБАВЛЯЕМ МОНЕТЫ ЗА СБРОС В БОССА
+      WORLD.coins += drain * 0.15 * coinMult;
+      waterDirty = true;
 
       const mult = p.bucketType === 'salt' ? SALT_MULT : FRESH_MULT;
       const damage = drain * mult * BOSS_DAMAGE_MULT;
@@ -358,10 +364,13 @@ setInterval(() => {
     const drain = Math.min(rate * 0.1, p.bucketFill);
     p.bucketFill -= drain;
 
+    // ДОБАВЛЯЕМ МОНЕТЫ ЗА СБРОС В ОБЫЧНУЮ ЗОНУ (за каждые 10 литров = 1 монета)
+    WORLD.coins += drain * 0.1 * coinMult;
+    waterDirty = true;
+
     if (!WORLD.boss || !WORLD.boss.active) {
       const mult = p.bucketType === 'salt' ? SALT_MULT : FRESH_MULT;
       WORLD.currentWater = Math.max(0, WORLD.currentWater - drain * mult);
-      waterDirty = true;
     }
 
     if (p.bucketFill <= 0.01) { p.bucketFill = 0; p.bucketType = null; }
@@ -381,6 +390,7 @@ setInterval(() => {
     waterLevel: WORLD.currentWater / WORLD.totalWater,
     treasures: WORLD.treasures,
     playerBuckets: buckets,
+    coins: Math.floor(WORLD.coins) // Отправляем монеты всем игрокам
   });
 }, 150);
 
