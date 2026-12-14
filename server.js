@@ -13,7 +13,7 @@ const io = new Server(httpServer, { cors: { origin: "*" } });
 
 const UPGRADES = {
   bucket:     { name: 'Бак',             maxLevel: 10, baseCost: 40,  desc: '+150 л к ёмкости бака' },
-  pumpSpeed:  { name: 'Скорость насоса', maxLevel: 10, baseCost: 50,  desc: '+15 л/с к скорости питья' },
+  pumpSpeed:  { name: 'Скорость насоса', maxLevel: 10, baseCost: 50,  desc: '+20 л/с к скорости питья' },
   dumpSpeed:  { name: 'Сброс',           maxLevel: 8,  baseCost: 60,  desc: '+60 л/с к скорости сброса' },
   speed:      { name: 'Скорость бега',   maxLevel: 10, baseCost: 60,  desc: '+15% к скорости движения' },
   magnet:     { name: 'Магнит',          maxLevel: 5,  baseCost: 80,  desc: '+1 к радиусу сбора сокровищ' },
@@ -21,7 +21,7 @@ const UPGRADES = {
 };
 
 const BASE_BUCKET    = 300;
-const BASE_PUMP      = 30;
+const BASE_PUMP      = 50; // Увеличили базовую скорость
 const BASE_DUMP_RATE = 120;
 
 const LAKE_RADIUS = 60; 
@@ -50,7 +50,7 @@ const WORLD = {
 let waterDirty = false;
 
 function bucketCapacity() { return BASE_BUCKET + WORLD.upgrades.bucket * 150; }
-function pumpSpeed()      { return BASE_PUMP + WORLD.upgrades.pumpSpeed * 15; }
+function pumpSpeed()      { return BASE_PUMP + WORLD.upgrades.pumpSpeed * 20; } // +20 за уровень
 function dumpRate()       { return BASE_DUMP_RATE + WORLD.upgrades.dumpSpeed * 60; }
 
 function costFor(key) {
@@ -83,7 +83,6 @@ function inDumpZone(p) {
   return Math.hypot(p.x - DUMP_ZONE.x, p.z - DUMP_ZONE.z) <= DUMP_ZONE.radius;
 }
 
-// Проверка нахождения в озере
 function inLake(p) {
   return Math.sqrt(p.x * p.x + p.z * p.z) <= LAKE_RADIUS;
 }
@@ -146,7 +145,6 @@ for (let i = 0; i < 8; i++) spawnTreasure();
 const TREASURE_VALUE = { coin: 10, pearl: 25, chest: 50 };
 
 io.on('connection', (socket) => {
-  // Спавним игрока ровно в центре озера
   WORLD.players[socket.id] = {
     x: 0,
     y: 0,
@@ -154,6 +152,7 @@ io.on('connection', (socket) => {
     color: `hsl(${Math.random() * 360}, 70%, 55%)`,
     name: `Игрок_${socket.id.substr(0, 4)}`,
     bucketFill: 0,
+    isDrinking: false, // Новый флаг
   };
 
   socket.emit('init', {
@@ -177,35 +176,15 @@ io.on('connection', (socket) => {
     socket.broadcast.emit('playerMoved', { id: socket.id, position: data });
   });
 
-  socket.on('drink', () => {
-    if (socket.lastDrink && Date.now() - socket.lastDrink < 50) return;
-    socket.lastDrink = Date.now();
-
+  // Включение/выключение насоса
+  socket.on('drinkStart', () => {
     const p = WORLD.players[socket.id];
-    if (!p) return;
-    
-    if (!inLake(p)) {
-      socket.emit('bucketError', { message: 'Вы на суше! Зайдите в озеро.' });
-      return;
-    }
+    if (p) p.isDrinking = true;
+  });
 
-    if (inDumpZone(p) || inBossZone(p)) return;
-
-    const cap = bucketCapacity();
-    if (p.bucketFill >= cap) {
-      socket.emit('bucketError', { message: 'Бак полон' });
-      return;
-    }
-
-    const actual = Math.min(pumpSpeed() * 0.05, cap - p.bucketFill);
-    p.bucketFill += actual;
-
-    if (!WORLD.boss || !WORLD.boss.active) {
-      WORLD.currentWater = Math.max(0, WORLD.currentWater - actual);
-    }
-    waterDirty = true;
-
-    socket.emit('bucketState', buildBucketState(p));
+  socket.on('drinkStop', () => {
+    const p = WORLD.players[socket.id];
+    if (p) p.isDrinking = false;
   });
 
   socket.on('collectTreasure', (treasureId) => {
@@ -299,6 +278,25 @@ setInterval(() => {
   const coinMult = 1 + WORLD.upgrades.multiplier * 0.25;
 
   for (const [id, p] of Object.entries(WORLD.players)) {
+    // 1. ПРОЦЕСС НАБОРА ВОДЫ (теперь на сервере!)
+    if (p.isDrinking) {
+      if (inLake(p) && !inDumpZone(p) && !inBossZone(p)) {
+        const cap = bucketCapacity();
+        if (p.bucketFill < cap) {
+          // Набираем воду по 10 раз в секунду (0.1 = 100мс)
+          const actual = Math.min(pumpSpeed() * 0.1, cap - p.bucketFill);
+          p.bucketFill += actual;
+          
+          if (!WORLD.boss || !WORLD.boss.active) {
+            WORLD.currentWater = Math.max(0, WORLD.currentWater - actual);
+          }
+          waterDirty = true;
+          io.to(id).emit('bucketState', buildBucketState(p));
+        }
+      }
+    }
+
+    // 2. ПРОЦЕСС СБРОСА
     if (p.bucketFill <= 0) {
       if (p.bucketFill !== 0) {
         p.bucketFill = 0;
