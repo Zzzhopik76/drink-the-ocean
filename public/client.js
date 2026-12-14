@@ -95,42 +95,27 @@ function createRobloxModel(color) {
   return group;
 }
 
-// НОВАЯ МОДЕЛЬ СУНДУКА
 function createTreasureChest(type) {
   const group = new THREE.Group();
-  
-  // Цвета зависят от типа сокровища
-  let woodColor = 0x5c3a21; // Коричневое дерево
-  let metalColor = 0xffd700; // Золото (для coin)
-  if (type === 'pearl') metalColor = 0xe0e0e0; // Серебро
-  if (type === 'chest') { woodColor = 0x2b1d14; metalColor = 0x8a2be2; } // Темное дерево и фиолетовый металл
+  let woodColor = 0x5c3a21; let metalColor = 0xffd700; 
+  if (type === 'pearl') metalColor = 0xe0e0e0; 
+  if (type === 'chest') { woodColor = 0x2b1d14; metalColor = 0x8a2be2; } 
 
   const woodMat = new THREE.MeshStandardMaterial({ color: woodColor, roughness: 0.8 });
   const metalMat = new THREE.MeshStandardMaterial({ color: metalColor, metalness: 0.8, roughness: 0.2 });
 
-  // Основание
   const base = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.8, 1.0), woodMat);
   base.position.y = 0.4; base.castShadow = true; base.receiveShadow = true; group.add(base);
-
-  // Крышка (половина цилиндра для скругления)
   const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.4, 16, 1, false, 0, Math.PI), woodMat);
-  lid.rotation.z = Math.PI / 2;
-  lid.position.y = 0.8; lid.castShadow = true; group.add(lid);
-
-  // Металлические полосы на крышке и основании
+  lid.rotation.z = Math.PI / 2; lid.position.y = 0.8; lid.castShadow = true; group.add(lid);
   const band1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.85, 1.05), metalMat);
   band1.position.set(-0.5, 0.4, 0); group.add(band1);
   const band2 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.85, 1.05), metalMat);
   band2.position.set(0.5, 0.4, 0); group.add(band2);
-
   const lidBand1 = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 8, 16, Math.PI), metalMat);
-  lidBand1.rotation.y = Math.PI / 2;
-  lidBand1.position.set(-0.5, 0.8, 0); group.add(lidBand1);
+  lidBand1.rotation.y = Math.PI / 2; lidBand1.position.set(-0.5, 0.8, 0); group.add(lidBand1);
   const lidBand2 = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 8, 16, Math.PI), metalMat);
-  lidBand2.rotation.y = Math.PI / 2;
-  lidBand2.position.set(0.5, 0.8, 0); group.add(lidBand2);
-
-  // Замок
+  lidBand2.rotation.y = Math.PI / 2; lidBand2.position.set(0.5, 0.8, 0); group.add(lidBand2);
   const lock = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.4, 0.1), metalMat);
   lock.position.set(0, 0.7, 0.55); group.add(lock);
 
@@ -151,7 +136,7 @@ function getGroundHeight(x, z) {
 // ==========================================
 let scene, camera, renderer, composer, world;
 let sandTex, barkTex, waterNormal;
-let lakeWater, lakeDepth, dumpZoneRing, toiletWater, skyMesh, clouds = [];
+let lakeWater, lakeDepth, dumpZoneRing, toiletWater, skyMesh, clouds = [], foamRing;
 let myId = null, myPlayer = null;
 let bossData = null, bossGroup = null, bossZoneMesh = null, bossZonePulse = null, bossLocks = [], bossWaveMesh = null, bossWaveRing = null;
 
@@ -228,12 +213,7 @@ function initGame(s, pName) {
 
   const skyGeo = new THREE.SphereGeometry(800, 32, 15);
   const skyMat = new THREE.ShaderMaterial({
-    uniforms: {
-      topColor: { value: new THREE.Color(0x0077ff) }, 
-      bottomColor: { value: new THREE.Color(0xb0e0ff) }, 
-      offset: { value: 33 },
-      exponent: { value: 0.7 }
-    },
+    uniforms: { topColor: { value: new THREE.Color(0x0077ff) }, bottomColor: { value: new THREE.Color(0xb0e0ff) }, offset: { value: 33 }, exponent: { value: 0.7 } },
     vertexShader: `varying vec3 vWorldPosition; void main() { vec4 worldPosition = modelMatrix * vec4(position, 1.0); vWorldPosition = worldPosition.xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `uniform vec3 topColor; uniform vec3 bottomColor; uniform float offset; uniform float exponent; varying vec3 vWorldPosition; void main() { float h = normalize(vWorldPosition + offset).y; gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0); }`,
     side: THREE.BackSide
@@ -343,7 +323,7 @@ function initGame(s, pName) {
   lakeWater.position.set(0, 0.2, 0); world.add(lakeWater);
   lakeWater.userData.basePositions = lakeWater.geometry.attributes.position.array.slice();
 
-  const foamRing = new THREE.Mesh(
+  foamRing = new THREE.Mesh(
     new THREE.RingGeometry(63, 65, 64),
     new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, side: THREE.DoubleSide })
   );
@@ -492,7 +472,6 @@ function initGame(s, pName) {
   socket.on('shopUpdate', (d) => { state.coins = d.coins; state.upgrades = d.upgrades; state.upgradeDefs = d.upgradeDefs; myBucket.capacity = d.bucketCapacity; myBucket.pumpSpeed = d.pumpSpeed; renderShop(); updateBucketUI(); });
   socket.emit('register', { name: playerName });
 
-  // Обработчики босса
   socket.on('bossSpawn', (d) => createBoss(d));
   socket.on('bossUpdate', (d) => updateBossLocks(d));
   socket.on('bossLockDefeated', (d) => deflectLock(d.id));
@@ -531,13 +510,10 @@ function addPlayerMesh(id, data) {
   world.add(m); playerMeshes.set(id, m);
 }
 
-// НОВАЯ ФУНКЦИЯ ДОБАВЛЕНИЯ СУНДУКА
 function addTreasureMesh(t) {
   const m = createTreasureChest(t.type);
   const groundY = getGroundHeight(t.x, t.z);
-  // Ставим сундук ровно на землю
   m.position.set(t.x, groundY, t.z); 
-  // Случайный поворот для красоты
   m.rotation.y = Math.random() * Math.PI * 2;
   world.add(m); 
   treasureMeshes.set(t.id, m);
@@ -549,8 +525,28 @@ function syncTreasures(list) {
   list.forEach(t => { if (!treasureMeshes.has(t.id)) addTreasureMesh(t); });
 }
 
+// ==========================================
+// ОБНОВЛЕННАЯ ФУНКЦИЯ УРОВНЯ ВОДЫ (РЕАЛИСТИЧНОЕ ПОГРУЖЕНИЕ)
+// ==========================================
 function updateWaterLevel(level) {
-  if (lakeWater) { lakeWater.scale.set(level, 1, level); lakeWater.material.opacity = 0.6 * (level > 0.1 ? 1 : level * 10); }
+  if (lakeWater) { 
+    // 1. Вычисляем, на какую глубину опускается вода (максимум -25)
+    const waterHeight = -25 * (1 - level);
+    
+    // 2. Вычисляем новый радиус поверхности воды на этой глубине (формула параболы)
+    const radiusScale = Math.max(0.001, Math.sqrt(level)); // 0.001 чтобы избежать бага с масштабом 0
+
+    // 3. Применяем позицию и масштаб
+    lakeWater.position.y = waterHeight + 0.2; // +0.2 — изначальный уровень
+    lakeWater.scale.set(radiusScale, 1, radiusScale);
+    lakeWater.material.opacity = 0.6 * (level > 0.05 ? 1 : level * 20); 
+
+    if (foamRing) {
+      foamRing.position.y = waterHeight + 0.22;
+      foamRing.scale.set(radiusScale, 1, radiusScale);
+      foamRing.material.opacity = 0.3 * (level > 0.05 ? 1 : level * 20);
+    }
+  }
   document.getElementById('water-bar').style.width = `${level * 100}%`;
 }
 
@@ -559,7 +555,7 @@ function updateCoins() { const c = Math.floor(state.coins); document.getElementB
 function renderShop() { const list = document.getElementById('upgrade-list'); if (list.children.length === 0) { for (const [key, def] of Object.entries(state.upgradeDefs)) { const div = document.createElement('div'); div.className = 'upgrade'; div.innerHTML = `<div class="name">${def.name} <span class="level" id="lvl-${key}"></span></div><div class="desc">${def.desc}</div><button data-key="${key}">Купить</button>`; div.querySelector('button').addEventListener('click', () => socket.emit('buyUpgrade', key)); list.appendChild(div); } } for (const [key, def] of Object.entries(state.upgradeDefs)) { document.getElementById(`lvl-${key}`).textContent = `[${state.upgrades[key]}/${def.maxLevel}]`; } updateCoins(); }
 function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 1800); }
 
-// Босс функции (без изменений)
+// Босс функции
 function createBoss(d) { bossData = d; document.getElementById('boss-ui').style.display = 'block'; const group = new THREE.Group(); const plug = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.5, 4, 24), new THREE.MeshStandardMaterial({ color: 0x8B4513, roughness: 0.85 })); plug.position.y = 2; plug.castShadow = true; group.add(plug); const handle = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.3, 8, 24), new THREE.MeshStandardMaterial({ color: 0x654321, roughness: 0.9 })); handle.position.y = 4.5; handle.rotation.x = Math.PI / 2; group.add(handle); const base = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 0.4, 32), new THREE.MeshStandardMaterial({ color: 0x222222 })); base.position.y = 0.2; group.add(base); const bossY = getGroundHeight(d.x, d.z); group.position.set(d.x, bossY, d.z); world.add(group); bossGroup = group; const ring = new THREE.Mesh(new THREE.RingGeometry(d.radius - 1.5, d.radius, 48), new THREE.MeshBasicMaterial({ color: 0xff4444, transparent: true, opacity: 0.55, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.set(d.x, bossY + 0.08, d.z); world.add(ring); bossZoneMesh = ring; const beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 3, 22, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xff4444, transparent: true, opacity: 0.12, side: THREE.DoubleSide })); beam.position.set(d.x, bossY + 11, d.z); world.add(beam); bossZonePulse = beam; bossLocks = []; d.locks.forEach(lock => { const lockMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 1.6), new THREE.MeshStandardMaterial({ color: 0xaa2222, emissive: 0x220000, roughness: 0.6 })); lockMesh.position.set(d.x + lock.offset.x, bossY + 1.2, d.z + lock.offset.z); lockMesh.castShadow = true; world.add(lockMesh); bossLocks.push({ mesh: lockMesh, id: lock.id }); }); updateBossLocks(d); }
 function updateBossLocks(d) { if (!d) return; bossData = d; d.locks.forEach(lock => { const entry = bossLocks.find(l => l.id === lock.id); if (!entry) return; const mat = entry.mesh.material; if (lock.defeated) { mat.color.set(0x444444); mat.emissive.set(0x000000); } else if (lock.id === d.currentLock) { mat.color.set(0xff2222); mat.emissive.set(0xaa0000); } else { mat.color.set(0x662222); mat.emissive.set(0x110000); } }); const row = document.getElementById('locks-row'); if (!row) return; row.innerHTML = ''; d.locks.forEach((lock, i) => { const div = document.createElement('div'); div.className = 'lock-item'; if (lock.defeated) div.classList.add('defeated'); if (i === d.currentLock && !lock.defeated) div.classList.add('active'); const pct = lock.maxHp > 0 ? (lock.hp / lock.maxHp) * 100 : 0; div.innerHTML = `<div class="lock-name">Защёлка ${i + 1}</div><div class="lock-hp-bg"><div class="lock-hp" style="width: ${pct}%"></div></div>`; row.appendChild(div); }); }
 function deflectLock(lockId) { const entry = bossLocks.find(l => l.id === lockId); if (!entry) return; const mesh = entry.mesh; const start = performance.now(); const startY = mesh.position.y, startX = mesh.position.x, startZ = mesh.position.z; const vx = (Math.random() - 0.5) * 8, vz = (Math.random() - 0.5) * 8; function fly() { const t = (performance.now() - start) / 1200; if (t >= 1) { world.remove(mesh); return; } mesh.position.y = startY + Math.sin(t * Math.PI) * 6 - t * 2; mesh.position.x = startX + vx * t; mesh.position.z = startZ + vz * t; mesh.rotation.x += 0.1; mesh.rotation.z += 0.1; requestAnimationFrame(fly); } fly(); }
@@ -626,7 +622,8 @@ function animate() {
 
     camera.position.copy(myPlayer.position); camera.position.y += 2.5; camera.rotation.set(pitch, yaw, 0);      
 
-    if (camera.position.y < 0.2) {
+    // ИСПРАВЛЕНО: Туман зависит от реального уровня воды
+    if (lakeWater && camera.position.y < lakeWater.position.y) {
       scene.fog.color.setHex(0x003366); scene.fog.density = 0.05; scene.background.setHex(0x003366);
     } else {
       scene.fog.color.setHex(0x87CEEB); scene.fog.density = 0.003; scene.background.setHex(0x87CEEB);
