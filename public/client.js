@@ -247,11 +247,12 @@ function initGame(s, pName) {
   sunMesh.position.set(200, 150, -200);
   scene.add(sunMesh);
 
-  const sand = new THREE.Mesh(
-    new THREE.PlaneGeometry(400, 400),
+  // ЗЕМЛЯ ВОКРУГ ОЗЕРА (Вместо сплошного квадрата, кольцо с дыркой!)
+  const outerGround = new THREE.Mesh(
+    new THREE.RingGeometry(64.9, 400, 64),
     new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.9, bumpMap: sandTex, bumpScale: 0.05 }) 
   );
-  sand.rotation.x = -Math.PI / 2; sand.receiveShadow = true; world.add(sand);
+  outerGround.rotation.x = -Math.PI / 2; outerGround.position.y = 0; outerGround.receiveShadow = true; world.add(outerGround);
 
   const trunkGeo = new THREE.CylinderGeometry(0.6, 1.0, 6, 8);
   const trunkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.8 });
@@ -307,42 +308,35 @@ function initGame(s, pName) {
   }
   world.add(instancedGrass);
 
-  // БЕРЕГ (Чуть ниже воды)
-  const beach = new THREE.Mesh(
-    new THREE.RingGeometry(63, 90, 64),
-    new THREE.MeshStandardMaterial({ map: sandTex, color: 0xffeebb, roughness: 0.9 })
-  );
-  beach.rotation.x = -Math.PI / 2; beach.position.set(0, -0.1, 0); beach.receiveShadow = true; world.add(beach);
-
-  // ЧАША ОЗЕРА (Глубокая физическая яма)
+  // ЧАША ОЗЕРА (Спускается вниз к центру)
   const lakeBedGeo = new THREE.CircleGeometry(65, 64, 0, Math.PI * 2);
   lakeBedGeo.rotateX(-Math.PI / 2);
   const pos = lakeBedGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      pos.setY(i, getGroundHeight(x, z) - 0.2); // Чуть ниже, чтобы не пересекалось
+      pos.setY(i, getGroundHeight(x, z) - 0.2); 
   }
   lakeBedGeo.computeVertexNormals();
 
   lakeDepth = new THREE.Mesh(
     lakeBedGeo,
-    new THREE.MeshStandardMaterial({ color: 0x001a33, roughness: 1 })
+    new THREE.MeshStandardMaterial({ map: sandTex, color: 0x8899aa, roughness: 1 }) // Дно тоже текстурное
   );
   lakeDepth.position.set(0, 0, 0);
   world.add(lakeDepth);
 
-  // ВОДА (Плоская, на уровне 0.3)
-  const waterGeo = new THREE.CircleGeometry(64.5, 64); 
+  // ВОДА (Плоская)
+  const waterGeo = new THREE.CircleGeometry(65, 64); 
   waterGeo.rotateX(-Math.PI / 2);
   lakeWater = new THREE.Mesh(
     waterGeo,
     new THREE.MeshPhysicalMaterial({ 
-      color: 0x0077be, transparent: true, opacity: 0.6, roughness: 0.05, metalness: 0.2,
+      color: 0x0077be, transparent: true, opacity: 0.5, roughness: 0.05, metalness: 0.2,
       clearcoat: 1.0, clearcoatRoughness: 0.1, bumpMap: waterBump, bumpScale: 0.05, side: THREE.DoubleSide 
     })
   );
-  lakeWater.position.set(0, 0.3, 0); world.add(lakeWater);
+  lakeWater.position.set(0, 0.2, 0); world.add(lakeWater);
   lakeWater.userData.basePositions = lakeWater.geometry.attributes.position.array.slice();
 
   const shore = new THREE.Mesh(
@@ -448,7 +442,7 @@ function initGame(s, pName) {
     if (me) {
       myPlayer = createRobloxModel(me.color);
       const startGround = getGroundHeight(me.x, me.z);
-      myPlayer.position.set(me.x, startGround, me.z); // Опускаем на дно
+      myPlayer.position.set(me.x, startGround, me.z); 
       myPlayer.visible = false;
       world.add(myPlayer);
       playerMeshes.set(myId, myPlayer);
@@ -562,7 +556,7 @@ function applyBucketState(d) {
 
 function addPlayerMesh(id, data) {
   const m = createRobloxModel(data.color);
-  m.position.set(data.x, data.y, data.z); // Уже передаем правильный Y
+  m.position.set(data.x, data.y, data.z);
   if (data.rotY !== undefined) m.rotation.y = data.rotY;
   
   if (data.name) {
@@ -588,10 +582,10 @@ function syncTreasures(list) {
 function updateWaterLevel(level) {
   if (lakeWater) { 
     lakeWater.scale.set(level, 1, level); 
-    lakeWater.material.opacity = 0.6 * (level > 0.1 ? 1 : level * 10); 
+    lakeWater.material.opacity = 0.5 * (level > 0.1 ? 1 : level * 10); 
   }
   if (lakeDepth) {
-    lakeDepth.scale.set(level, 1, level); // Опускаем дно визуально
+    lakeDepth.scale.set(level, 1, level); 
   }
   document.getElementById('water-bar').style.width = `${level * 100}%`;
 }
@@ -720,7 +714,7 @@ function playVictoryAnimation() {
   const start = performance.now();
   function animateVictory() {
     const t = (performance.now() - start) / 1000; const wp = Math.min(1, t / 2.5);
-    if (lakeWater) { lakeWater.material.opacity = 0.6 * (1 - wp); lakeWater.scale.set(1 - wp, 1, 1 - wp); }
+    if (lakeWater) { lakeWater.material.opacity = 0.5 * (1 - wp); lakeWater.scale.set(1 - wp, 1, 1 - wp); }
     if (lakeDepth) lakeDepth.material.opacity = 1 - wp;
     const sp = Math.min(1, t / 2.5); const sEase = 1 - Math.pow(1 - sp, 2);
     sun.position.y = -30 + sEase * 60; sun.position.x = -80 + sEase * 20;
@@ -761,7 +755,6 @@ function animate() {
   }
 
   if (myPlayer) {
-    // ФИЗИКА ПРЫЖКА И ПРОВАЛИВАНИЕ В ЯМУ
     const groundY = getGroundHeight(myPlayer.position.x, myPlayer.position.z);
 
     if (!isGrounded) {
@@ -777,13 +770,12 @@ function animate() {
           velocityY = jumpForce;
           isGrounded = false;
           bhopSpeed *= 1.08;
-          if (bhopSpeed > 100) bhopSpeed = 100; // ОГРАНИЧЕНИЕ СКОРОСТИ 100
+          if (bhopSpeed > 100) bhopSpeed = 100;
         } else {
           bhopSpeed = 12; 
         }
       }
     } else {
-      // Если ты идешь с ровного берега и попадаешь на глубину, ты падаешь
       if (myPlayer.position.y > groundY + 0.1) {
         isGrounded = false;
       } else {
@@ -814,10 +806,24 @@ function animate() {
       socket.emit('move', { x: myPlayer.position.x, y: myPlayer.position.y, z: myPlayer.position.z, rotY: yaw, moving: false });
     }
 
-    // КАМЕРА НА УРОВНЕ ГЛАЗ
     camera.position.copy(myPlayer.position); 
-    camera.position.y += 2.5; // Поднимаем камеру на уровень головы
+    camera.position.y += 2.5; 
     camera.rotation.set(pitch, yaw, 0);      
+
+    // ==========================================
+    // ЭФФЕКТ ПОГРУЖЕНИЯ (Меняем туман при входе в воду)
+    // ==========================================
+    if (camera.position.y < 0.2) { // Под водой
+      scene.fog.color.setHex(0x003366);
+      scene.fog.near = 0;
+      scene.fog.far = 40;
+      scene.background.setHex(0x003366);
+    } else { // Над водой
+      scene.fog.color.setHex(0x87CEEB);
+      scene.fog.near = 100;
+      scene.fog.far = 250;
+      scene.background.setHex(0x87CEEB);
+    }
 
     const magnetRadius = 3 + state.upgrades.magnet; 
     for (const [id, mesh] of treasureMeshes) {
