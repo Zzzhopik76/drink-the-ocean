@@ -29,7 +29,7 @@ scene.add(dirLight);
 const world = new THREE.Group();
 scene.add(world);
 
-// 1. Дно озера (темное)
+// 1. Дно озера (Песок)
 const sand = new THREE.Mesh(
   new THREE.PlaneGeometry(200, 200),
   new THREE.MeshStandardMaterial({ color: 0x8a7a6a }) 
@@ -72,49 +72,34 @@ for (let i = 0; i < 40; i++) {
   createTree(Math.cos(angle) * dist, Math.sin(angle) * dist);
 }
 
-// 3. ВОДА И БЕРЕГ
-let lakeRadius = 60;
-let lakeWater = null;
-let lakeDepth = null;
+// 3. КРУГЛАЯ ВОДА
+// Создаем круглую геометрию (радиус 95, 64 сегмента для плавности)
+const lakeWater = new THREE.Mesh(
+  new THREE.CircleGeometry(95, 64),
+  new THREE.MeshStandardMaterial({ 
+    color: 0x0077be,       // Красивый глубокий синий цвет
+    transparent: true, 
+    opacity: 0.75,         // Плотность воды
+    roughness: 0.1,        // Гладкая поверхность
+    metalness: 0.3,        // Легкий блеск
+    side: THREE.DoubleSide 
+  })
+);
+lakeWater.rotation.x = -Math.PI / 2;
+lakeWater.position.set(0, 10, 0); // Центр карты
+world.add(lakeWater);
 
-function createLake() {
-  // Песчаный берег вокруг озера
-  const beach = new THREE.Mesh(
-    new THREE.RingGeometry(lakeRadius, lakeRadius + 15, 64),
-    new THREE.MeshStandardMaterial({ color: 0xd4b886 })
-  );
-  beach.rotation.x = -Math.PI / 2;
-  beach.position.set(0, 0.02, 0);
-  world.add(beach);
+// Добавляем темное дно под водой для эффекта глубины
+const lakeDepth = new THREE.Mesh(
+  new THREE.CircleGeometry(90, 64),
+  new THREE.MeshBasicMaterial({ color: 0x001a33 })
+);
+lakeDepth.rotation.x = -Math.PI / 2;
+lakeDepth.position.set(0, 0.5, 0); // Чуть выше песка
+world.add(lakeDepth);
 
-  // Круглая вода
-  lakeWater = new THREE.Mesh(
-    new THREE.CircleGeometry(lakeRadius, 64),
-    new THREE.MeshStandardMaterial({ 
-      color: 0x0077be, 
-      transparent: true, 
-      opacity: 0.75, 
-      roughness: 0.1, 
-      metalness: 0.3, 
-      side: THREE.DoubleSide 
-    })
-  );
-  lakeWater.rotation.x = -Math.PI / 2;
-  lakeWater.position.set(0, 10, 0);
-  world.add(lakeWater);
-
-  // Темное дно под водой
-  lakeDepth = new THREE.Mesh(
-    new THREE.CircleGeometry(lakeRadius - 2, 64),
-    new THREE.MeshBasicMaterial({ color: 0x001a33 })
-  );
-  lakeDepth.rotation.x = -Math.PI / 2;
-  lakeDepth.position.set(0, 0.5, 0);
-  world.add(lakeDepth);
-}
-
-// --- Зона сдачи ---
-let dumpZoneData = { x: 0, z: -85, radius: 18 }; 
+// --- Зона сдачи (Песчаный берег) ---
+let dumpZoneData = { x: 0, z: -80, radius: 18 }; 
 let dumpZoneRing = null;
 
 function createDumpZone() {
@@ -333,11 +318,10 @@ function playVictoryAnimation() {
     const wp = Math.min(1, t / 2.5);
     const ease = 1 - Math.pow(1 - wp, 3);
     
-    if (lakeWater) {
-      lakeWater.position.y = 10 - ease * 15;
-      lakeWater.material.opacity = 0.75 * (1 - wp);
-    }
-    if (lakeDepth) lakeDepth.material.opacity = 1 - wp;
+    // Вода исчезает
+    lakeWater.position.y = 10 - ease * 15;
+    lakeWater.material.opacity = 0.75 * (1 - wp);
+    lakeDepth.material.opacity = 1 - wp;
 
     const sp = Math.min(1, t / 2.5);
     const sEase = 1 - Math.pow(1 - sp, 2);
@@ -402,14 +386,11 @@ socket.on('init', (data) => {
   state.coins = data.coins;
   state.upgrades = data.upgrades;
   state.upgradeDefs = data.upgradeDefs;
-  dumpZoneData = data.dumpZone || { x: 0, z: -85, radius: 18 };
-  
-  if (data.lakeRadius) lakeRadius = data.lakeRadius;
+  dumpZoneData = data.dumpZone || { x: 0, z: -80, radius: 18 };
 
   myBucket.capacity = data.bucketCapacity;
   myBucket.pumpSpeed = data.pumpSpeed;
 
-  createLake();
   createDumpZone();
 
   updateWaterLevel(data.waterLevel);
@@ -582,7 +563,8 @@ function syncTreasures(list) {
 }
 
 function updateWaterLevel(level) {
-  if (lakeWater) lakeWater.position.y = level * 10;
+  // Опускаем уровень воды
+  lakeWater.position.y = level * 10;
   const bar = document.getElementById('water-bar');
   if (bar) bar.style.width = `${level * 100}%`;
 }
@@ -676,6 +658,7 @@ function animate() {
     dumpZoneRing.scale.set(s, s, s);
   }
 
+  // Легкое покачивание воды (эффект волн)
   if (lakeWater && lakeWater.position.y > 0.1) {
     lakeWater.position.y += Math.sin(t * 2) * 0.005;
   }
