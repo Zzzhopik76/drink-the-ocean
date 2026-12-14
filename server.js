@@ -1,751 +1,379 @@
-import * as THREE from 'three';
+import express from 'express';
+import { createServer } from 'http';
+import { Server } from 'socket.io';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
-const socket = io();
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
-// --- Сцена ---
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0a1930); 
-scene.fog = new THREE.Fog(0x0a1930, 50, 200);
+const app = express();
+const httpServer = createServer(app);
+const io = new Server(httpServer, { cors: { origin: "*" } });
 
-const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1000);
-camera.rotation.order = 'YXZ'; 
-
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
-document.body.appendChild(renderer.domElement);
-
-const crosshair = document.createElement('div');
-crosshair.style.cssText = 'position:fixed;top:50%;left:50%;width:8px;height:8px;background:rgba(255,255,255,0.8);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:100;box-shadow:0 0 4px black;';
-document.body.appendChild(crosshair);
-
-const ambientLight = new THREE.AmbientLight(0x4a6a8a, 1.2);
-scene.add(ambientLight);
-const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
-dirLight.position.set(50, 100, 50);
-dirLight.castShadow = true;
-scene.add(dirLight);
-
-const world = new THREE.Group();
-scene.add(world);
-
-// 1. Дно озера (темное)
-const sand = new THREE.Mesh(
-  new THREE.PlaneGeometry(200, 200),
-  new THREE.MeshStandardMaterial({ color: 0x8a7a6a }) 
-);
-sand.rotation.x = -Math.PI / 2;
-sand.receiveShadow = true;
-world.add(sand);
-
-// 2. Лес по краям
-const trunkGeo = new THREE.CylinderGeometry(0.8, 1.2, 4, 8);
-const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2a20 });
-const leavesGeo = new THREE.ConeGeometry(3.5, 7, 8);
-const leavesMat = new THREE.MeshStandardMaterial({ color: 0x1a4d2e });
-
-function createTree(x, z) {
-  const tree = new THREE.Group();
-  const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-  trunk.position.y = 2;
-  trunk.castShadow = true;
-  tree.add(trunk);
-  const leaves = new THREE.Mesh(leavesGeo, leavesMat);
-  leaves.position.y = 5.5;
-  leaves.castShadow = true;
-  tree.add(leaves);
-  tree.position.set(x, 0, z);
-  const s = 0.8 + Math.random() * 0.5;
-  tree.scale.set(s, s, s);
-  world.add(tree);
-}
-
-for (let i = -90; i <= 90; i += 12) {
-  createTree(i, -95);
-  createTree(i, 95);
-  createTree(-95, i);
-  createTree(95, i);
-}
-for (let i = 0; i < 40; i++) {
-  const angle = Math.random() * Math.PI * 2;
-  const dist = 100 + Math.random() * 30;
-  createTree(Math.cos(angle) * dist, Math.sin(angle) * dist);
-}
-
-// 3. ВОДА И БЕРЕГ
-let lakeRadius = 60;
-let lakeWater = null;
-let lakeDepth = null;
-
-function createLake() {
-  // Песчаный берег вокруг озера
-  const beach = new THREE.Mesh(
-    new THREE.RingGeometry(lakeRadius, lakeRadius + 15, 64),
-    new THREE.MeshStandardMaterial({ color: 0xd4b886 })
-  );
-  beach.rotation.x = -Math.PI / 2;
-  beach.position.set(0, 0.02, 0);
-  world.add(beach);
-
-  // Круглая вода
-  lakeWater = new THREE.Mesh(
-    new THREE.CircleGeometry(lakeRadius, 64),
-    new THREE.MeshStandardMaterial({ 
-      color: 0x0077be, 
-      transparent: true, 
-      opacity: 0.75, 
-      roughness: 0.1, 
-      metalness: 0.3, 
-      side: THREE.DoubleSide 
-    })
-  );
-  lakeWater.rotation.x = -Math.PI / 2;
-  lakeWater.position.set(0, 10, 0);
-  world.add(lakeWater);
-
-  // Темное дно под водой
-  lakeDepth = new THREE.Mesh(
-    new THREE.CircleGeometry(lakeRadius - 2, 64),
-    new THREE.MeshBasicMaterial({ color: 0x001a33 })
-  );
-  lakeDepth.rotation.x = -Math.PI / 2;
-  lakeDepth.position.set(0, 0.5, 0);
-  world.add(lakeDepth);
-}
-
-// --- Зона сдачи ---
-let dumpZoneData = { x: 0, z: -85, radius: 18 }; 
-let dumpZoneRing = null;
-
-function createDumpZone() {
-  const shore = new THREE.Mesh(
-    new THREE.CircleGeometry(dumpZoneData.radius, 32),
-    new THREE.MeshStandardMaterial({ color: 0xd4b886 })
-  );
-  shore.rotation.x = -Math.PI / 2;
-  shore.position.set(dumpZoneData.x, 0.06, dumpZoneData.z);
-  world.add(shore);
-
-  dumpZoneRing = new THREE.Mesh(
-    new THREE.RingGeometry(dumpZoneData.radius - 1.5, dumpZoneData.radius, 48),
-    new THREE.MeshBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.6, side: THREE.DoubleSide })
-  );
-  dumpZoneRing.rotation.x = -Math.PI / 2;
-  dumpZoneRing.position.set(dumpZoneData.x, 0.08, dumpZoneData.z);
-  world.add(dumpZoneRing);
-
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 128;
-  const g = c.getContext('2d');
-  g.fillStyle = '#00ff88';
-  g.font = 'bold 64px Arial';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText('СБРОС ВОДЫ', 256, 64);
-  const tex = new THREE.CanvasTexture(c);
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
-  sprite.scale.set(16, 4, 1);
-  sprite.position.set(dumpZoneData.x, 6, dumpZoneData.z);
-  world.add(sprite);
-}
-
-// --- Босс ---
-let bossData = null;
-let bossGroup = null;
-let bossZoneMesh = null;
-let bossZonePulse = null;
-let bossLocks = [];
-let bossWaveMesh = null;
-let bossWaveRing = null;
-
-function createBoss(d) {
-  bossData = d;
-  const ui = document.getElementById('boss-ui');
-  if (ui) ui.style.display = 'block';
-
-  const group = new THREE.Group();
-  const plug = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.5, 4, 24), new THREE.MeshStandardMaterial({ color: 0x8B4513, roughness: 0.85 }));
-  plug.position.y = 2;
-  plug.castShadow = true;
-  group.add(plug);
-
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.3, 8, 24), new THREE.MeshStandardMaterial({ color: 0x654321, roughness: 0.9 }));
-  handle.position.y = 4.5;
-  handle.rotation.x = Math.PI / 2;
-  group.add(handle);
-
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 0.4, 32), new THREE.MeshStandardMaterial({ color: 0x222222 }));
-  base.position.y = 0.2;
-  group.add(base);
-
-  group.position.set(d.x, 0, d.z);
-  world.add(group);
-  bossGroup = group;
-
-  const ring = new THREE.Mesh(new THREE.RingGeometry(d.radius - 1.5, d.radius, 48), new THREE.MeshBasicMaterial({ color: 0xff4444, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.set(d.x, 0.08, d.z);
-  world.add(ring);
-  bossZoneMesh = ring;
-
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 3, 22, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xff4444, transparent: true, opacity: 0.12, side: THREE.DoubleSide }));
-  beam.position.set(d.x, 11, d.z);
-  world.add(beam);
-  bossZonePulse = beam;
-
-  bossLocks = [];
-  d.locks.forEach(lock => {
-    const lockMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 1.6), new THREE.MeshStandardMaterial({ color: 0xaa2222, emissive: 0x220000, roughness: 0.6 }));
-    lockMesh.position.set(d.x + lock.offset.x, 1.2, d.z + lock.offset.z);
-    lockMesh.castShadow = true;
-    world.add(lockMesh);
-    bossLocks.push({ mesh: lockMesh, id: lock.id });
-  });
-
-  updateBossLocks(d);
-}
-
-function updateBossLocks(d) {
-  if (!d) return;
-  bossData = d;
-  d.locks.forEach(lock => {
-    const entry = bossLocks.find(l => l.id === lock.id);
-    if (!entry) return;
-    const mat = entry.mesh.material;
-    if (lock.defeated) {
-      mat.color.set(0x444444);
-      mat.emissive.set(0x000000);
-    } else if (lock.id === d.currentLock) {
-      mat.color.set(0xff2222);
-      mat.emissive.set(0xaa0000);
-    } else {
-      mat.color.set(0x662222);
-      mat.emissive.set(0x110000);
-    }
-  });
-
-  const row = document.getElementById('locks-row');
-  if (!row) return;
-  row.innerHTML = '';
-  d.locks.forEach((lock, i) => {
-    const div = document.createElement('div');
-    div.className = 'lock-item';
-    if (lock.defeated) div.classList.add('defeated');
-    if (i === d.currentLock && !lock.defeated) div.classList.add('active');
-    const pct = lock.maxHp > 0 ? (lock.hp / lock.maxHp) * 100 : 0;
-    div.innerHTML = `
-      <div class="lock-name">Защёлка ${i + 1}</div>
-      <div class="lock-hp-bg"><div class="lock-hp" style="width: ${pct}%"></div></div>`;
-    row.appendChild(div);
-  });
-}
-
-function deflectLock(lockId) {
-  const entry = bossLocks.find(l => l.id === lockId);
-  if (!entry) return;
-  const mesh = entry.mesh;
-  const start = performance.now();
-  const startY = mesh.position.y;
-  const startX = mesh.position.x;
-  const startZ = mesh.position.z;
-  const vx = (Math.random() - 0.5) * 8;
-  const vz = (Math.random() - 0.5) * 8;
-
-  function fly() {
-    const t = (performance.now() - start) / 1200;
-    if (t >= 1) { world.remove(mesh); return; }
-    mesh.position.y = startY + Math.sin(t * Math.PI) * 6 - t * 2;
-    mesh.position.x = startX + vx * t;
-    mesh.position.z = startZ + vz * t;
-    mesh.rotation.x += 0.1;
-    mesh.rotation.z += 0.1;
-    requestAnimationFrame(fly);
-  }
-  fly();
-}
-
-function showWarning() {
-  const el = document.getElementById('boss-warning');
-  if (el) el.classList.add('show');
-  if (bossGroup) bossGroup.userData.shaking = true;
-}
-
-function hideWarning() {
-  const el = document.getElementById('boss-warning');
-  if (el) el.classList.remove('show');
-  if (bossGroup) bossGroup.userData.shaking = false;
-}
-
-function spawnWave() {
-  hideWarning();
-  if (bossWaveMesh) { world.remove(bossWaveMesh); bossWaveMesh = null; }
-  if (bossWaveRing) { world.remove(bossWaveRing); bossWaveRing = null; }
-
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.9, 1, 64),
-    new THREE.MeshBasicMaterial({ color: 0xff5522, transparent: true, opacity: 0.7, side: THREE.DoubleSide })
-  );
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.set(bossData.x, 0.15, bossData.z);
-  world.add(ring);
-  bossWaveRing = ring;
-
-  const cyl = new THREE.Mesh(
-    new THREE.CylinderGeometry(1, 1, 3, 48, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xff6633, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
-  );
-  cyl.position.set(bossData.x, 1.5, bossData.z);
-  world.add(cyl);
-  bossWaveMesh = cyl;
-}
-
-function updateWave(radius) {
-  if (bossWaveRing) {
-    bossWaveRing.scale.set(radius, radius, radius);
-    bossWaveRing.material.opacity = 0.7 * (1 - radius / 25);
-  }
-  if (bossWaveMesh) {
-    bossWaveMesh.scale.set(radius, 1, radius);
-    bossWaveMesh.material.opacity = 0.35 * (1 - radius / 25);
-  }
-}
-
-function endWave() {
-  if (bossWaveRing) { world.remove(bossWaveRing); bossWaveRing = null; }
-  if (bossWaveMesh) { world.remove(bossWaveMesh); bossWaveMesh = null; }
-}
-
-function playVictoryAnimation() {
-  bossLocks.forEach(l => { if (l.mesh.parent) world.remove(l.mesh); });
-  bossLocks = [];
-
-  const sun = new THREE.Mesh(new THREE.SphereGeometry(4, 32, 32), new THREE.MeshBasicMaterial({ color: 0xffdd44 }));
-  sun.position.set(-80, -30, -60);
-  scene.add(sun);
-
-  const sunGlow = new THREE.Mesh(new THREE.SphereGeometry(7, 32, 32), new THREE.MeshBasicMaterial({ color: 0xffaa22, transparent: true, opacity: 0.3 }));
-  sun.add(sunGlow);
-
-  const start = performance.now();
-
-  function animateVictory() {
-    const t = (performance.now() - start) / 1000;
-    const wp = Math.min(1, t / 2.5);
-    const ease = 1 - Math.pow(1 - wp, 3);
-    
-    if (lakeWater) {
-      lakeWater.position.y = 10 - ease * 15;
-      lakeWater.material.opacity = 0.75 * (1 - wp);
-    }
-    if (lakeDepth) lakeDepth.material.opacity = 1 - wp;
-
-    const sp = Math.min(1, t / 2.5);
-    const sEase = 1 - Math.pow(1 - sp, 2);
-    sun.position.y = -30 + sEase * 60;
-    sun.position.x = -80 + sEase * 20;
-
-    if (t < 4) requestAnimationFrame(animateVictory);
-  }
-  animateVictory();
-}
-
-// --- Игроки / Сокровища ---
-const playerGeo = new THREE.BoxGeometry(1.5, 2.5, 1.5);
-const playerMeshes = new Map();
-const treasureMeshes = new Map();
-const treasureGeo = new THREE.BoxGeometry(1.2, 1.2, 1.2);
-const treasureColors = { coin: 0xffd700, pearl: 0xf0f0ff, chest: 0x8B4513 };
-
-let myId = null;
-let myPlayer = null;
-
-const state = {
-  coins: 0,
-  upgrades: { bucket: 0, pumpSpeed: 0, dumpSpeed: 0, speed: 0, magnet: 0, multiplier: 0 },
-  upgradeDefs: {},
-  collected: 0,
+const UPGRADES = {
+  bucket:     { name: 'Бак',             maxLevel: 10, baseCost: 40,  desc: '+150 л к ёмкости бака' },
+  pumpSpeed:  { name: 'Скорость насоса', maxLevel: 10, baseCost: 50,  desc: '+15 л/с к скорости питья' },
+  dumpSpeed:  { name: 'Сброс',           maxLevel: 8,  baseCost: 60,  desc: '+60 л/с к скорости сброса' },
+  speed:      { name: 'Скорость бега',   maxLevel: 10, baseCost: 60,  desc: '+15% к скорости движения' },
+  magnet:     { name: 'Магнит',          maxLevel: 5,  baseCost: 80,  desc: '+1 к радиусу сбора сокровищ' },
+  multiplier: { name: 'Множитель',       maxLevel: 5,  baseCost: 100, desc: '+25% монет с сокровищ и сброса' },
 };
 
-const myBucket = { fill: 0, capacity: 300, pumpSpeed: 30, dumping: false };
+const BASE_BUCKET    = 300;
+const BASE_PUMP      = 30;
+const BASE_DUMP_RATE = 120;
 
-const keys = { KeyW: false, KeyA: false, KeyS: false, KeyD: false, Space: false };
-let lastDrinkSent = 0;
-let yaw = 0;   
-let pitch = 0; 
-const PI_2 = Math.PI / 2;
+const LAKE_RADIUS = 60; 
+const DUMP_ZONE = { x: 0, z: -85, radius: 18 };
 
-document.body.addEventListener('click', () => {
-  if (!document.pointerLockElement) document.body.requestPointerLock();
-});
+const BOSS_THRESHOLD   = 0.05;
+const BOSS_LOCK_HP     = 5000;
+const BOSS_ATTACK_MS   = 8000;
+const BOSS_WARN_MS     = 1500;
+const WAVE_MAX_RADIUS  = 22;
+const WAVE_GROWTH      = 2.2;
+const WAVE_STEAL_PCT   = 0.25;
+const WAVE_KNOCKBACK   = 15;
+const BOSS_DAMAGE_MULT = 2.0;
 
-document.addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement === document.body) {
-    yaw -= e.movementX * 0.002;
-    pitch -= e.movementY * 0.002;
-    pitch = Math.max(-PI_2 + 0.1, Math.min(PI_2 - 0.1, pitch));
-  }
-});
+const WORLD = {
+  totalWater: 1000000,
+  currentWater: 1000000,
+  coins: 0,
+  upgrades: { bucket: 0, pumpSpeed: 0, dumpSpeed: 0, speed: 0, magnet: 0, multiplier: 0 },
+  treasures: [],
+  players: {},
+  boss: null,
+};
 
-addEventListener('keydown', (e) => {
-  if (e.code in keys) {
-    keys[e.code] = true;
-    if (e.code === 'Space') e.preventDefault();
-  }
-});
-addEventListener('keyup', (e) => {
-  if (e.code in keys) keys[e.code] = false;
-});
+let waterDirty = false;
 
-// --- Сеть ---
-socket.on('init', (data) => {
-  myId = data.myId;
-  state.coins = data.coins;
-  state.upgrades = data.upgrades;
-  state.upgradeDefs = data.upgradeDefs;
-  dumpZoneData = data.dumpZone || { x: 0, z: -85, radius: 18 };
-  
-  if (data.lakeRadius) lakeRadius = data.lakeRadius;
+function bucketCapacity() { return BASE_BUCKET + WORLD.upgrades.bucket * 150; }
+function pumpSpeed()      { return BASE_PUMP + WORLD.upgrades.pumpSpeed * 15; }
+function dumpRate()       { return BASE_DUMP_RATE + WORLD.upgrades.dumpSpeed * 60; }
 
-  myBucket.capacity = data.bucketCapacity;
-  myBucket.pumpSpeed = data.pumpSpeed;
-
-  createLake();
-  createDumpZone();
-
-  updateWaterLevel(data.waterLevel);
-  renderShop();
-
-  const me = data.players[myId];
-  if (me) {
-    myPlayer = new THREE.Mesh(playerGeo, new THREE.MeshStandardMaterial({ color: new THREE.Color(me.color) }));
-    myPlayer.castShadow = true;
-    myPlayer.position.set(me.x, me.y + 1.25, me.z); 
-    myPlayer.visible = false; 
-    world.add(myPlayer);
-    playerMeshes.set(myId, myPlayer);
-  }
-
-  for (const [id, p] of Object.entries(data.players)) {
-    if (id !== myId) addPlayerMesh(id, p);
-  }
-  data.treasures.forEach(addTreasureMesh);
-  applyBucketState(data.bucketState);
-
-  if (data.bossState && data.bossState.active) createBoss(data.bossState);
-
-  animate();
-});
-
-socket.on('playerJoined', (d) => addPlayerMesh(d.id, d.player));
-
-socket.on('playerMoved', (d) => {
-  const m = playerMeshes.get(d.id);
-  if (m) {
-    m.position.lerp(new THREE.Vector3(d.position.x, d.position.y + 1, d.position.z), 0.3);
-    if (d.position.rotY !== undefined) m.rotation.y = d.position.rotY;
-  }
-});
-
-socket.on('playerLeft', (id) => {
-  const m = playerMeshes.get(id);
-  if (m) { world.remove(m); playerMeshes.delete(id); }
-});
-
-socket.on('waterUpdate', (d) => {
-  updateWaterLevel(d.waterLevel);
-  syncTreasures(d.treasures);
-  if (d.coins !== undefined) {
-    state.coins = d.coins;
-    updateCoins();
-  }
-  if (d.playerBuckets) {
-    for (const [id, pct] of Object.entries(d.playerBuckets)) {
-      const m = playerMeshes.get(id);
-      if (m && m.material.emissive) m.material.emissive.setRGB(pct * 0.6, pct * 0.15, 0);
-    }
-  }
-});
-
-socket.on('bucketState', (d) => applyBucketState(d));
-socket.on('bucketError', (d) => toast(d.message));
-
-socket.on('bossSpawn', (d) => createBoss(d));
-socket.on('bossUpdate', (d) => updateBossLocks(d));
-socket.on('bossLockDefeated', (d) => deflectLock(d.id));
-socket.on('bossWarning', () => showWarning());
-socket.on('bossAttackStart', () => spawnWave());
-socket.on('bossAttackTick', (d) => updateWave(d.radius));
-socket.on('bossAttackEnd', () => endWave());
-
-socket.on('bossHit', () => {
-  const flash = document.createElement('div');
-  flash.style.cssText = 'position:fixed;inset:0;background:rgba(255,30,0,0.35);pointer-events:none;z-index:6;transition:opacity 0.4s;';
-  document.body.appendChild(flash);
-  setTimeout(() => flash.style.opacity = '0', 10);
-  setTimeout(() => flash.remove(), 450);
-});
-
-socket.on('bossDefeated', () => {
-  hideWarning();
-  endWave();
-  const ui = document.getElementById('boss-ui');
-  if (ui) ui.style.display = 'none';
-
-  if (bossGroup) {
-    const mesh = bossGroup;
-    const start = performance.now();
-    const startY = mesh.position.y;
-    function fly() {
-      const t = (performance.now() - start) / 1800;
-      if (t >= 1) { world.remove(mesh); bossGroup = null; return; }
-      mesh.position.y = startY + t * 300;
-      mesh.rotation.y += 0.2;
-      mesh.scale.setScalar(1 + t * 0.5);
-      requestAnimationFrame(fly);
-    }
-    fly();
-  }
-
-  if (bossZoneMesh) { world.remove(bossZoneMesh); bossZoneMesh = null; }
-  if (bossZonePulse) { world.remove(bossZonePulse); bossZonePulse = null; }
-
-  playVictoryAnimation();
-
-  setTimeout(() => {
-    const win = document.getElementById('win-overlay');
-    if (win) win.style.display = 'flex';
-  }, 4000);
-});
-
-socket.on('treasureCollected', (d) => {
-  state.coins = d.total;
-  state.collected++;
-  const scoreEl = document.getElementById('score');
-  if (scoreEl) scoreEl.textContent = state.collected;
-  
-  const m = treasureMeshes.get(d.id);
-  if (m) { world.remove(m); treasureMeshes.delete(d.id); }
-  syncTreasures(d.treasures);
-  updateCoins();
-});
-
-socket.on('shopUpdate', (d) => {
-  state.coins = d.coins;
-  state.upgrades = d.upgrades;
-  state.upgradeDefs = d.upgradeDefs;
-  myBucket.capacity = d.bucketCapacity;
-  myBucket.pumpSpeed = d.pumpSpeed;
-  renderShop();
-  updateBucketUI();
-});
-
-socket.on('shopError', () => {
-  const shop = document.getElementById('shop');
-  if (shop) {
-    shop.style.borderColor = '#ff4444';
-    setTimeout(() => shop.style.borderColor = '#4a90e2', 350);
-  }
-});
-
-// --- Вспомогательные ---
-function applyBucketState(d) {
-  myBucket.fill = d.bucketFill;
-  myBucket.capacity = d.bucketCapacity;
-  myBucket.pumpSpeed = d.pumpSpeed;
-  myBucket.dumping = d.dumping;
-  updateBucketUI();
+function costFor(key) {
+  const def = UPGRADES[key];
+  const lvl = WORLD.upgrades[key];
+  if (lvl >= def.maxLevel) return null;
+  return Math.round(def.baseCost * Math.pow(1.9, lvl));
 }
 
-function addPlayerMesh(id, data) {
-  const m = new THREE.Mesh(playerGeo, new THREE.MeshStandardMaterial({ color: new THREE.Color(data.color) }));
-  m.castShadow = true;
-  m.position.set(data.x, data.y + 1, data.z);
-  if (data.rotY !== undefined) m.rotation.y = data.rotY;
-  world.add(m);
-  playerMeshes.set(id, m);
+function buildShopState() {
+  return {
+    coins: Math.floor(WORLD.coins),
+    upgrades: { ...WORLD.upgrades },
+    upgradeDefs: Object.fromEntries(
+      Object.entries(UPGRADES).map(([k, v]) => [k, { ...v, cost: costFor(k) }])
+    ),
+    bucketCapacity: bucketCapacity(),
+    pumpSpeed: pumpSpeed(),
+    dumpRate: dumpRate(),
+  };
 }
 
-function addTreasureMesh(t) {
-  const m = new THREE.Mesh(treasureGeo, new THREE.MeshStandardMaterial({ color: treasureColors[t.type] || 0xffd700 }));
-  m.position.set(t.x, 0.5, t.z);
-  m.castShadow = true;
-  world.add(m);
-  treasureMeshes.set(t.id, m);
+function inBossZone(p) {
+  if (!WORLD.boss || !WORLD.boss.active) return false;
+  const b = WORLD.boss;
+  return Math.hypot(p.x - b.x, p.z - b.z) <= b.radius;
 }
 
-function syncTreasures(list) {
-  const ids = new Set(list.map(t => t.id));
-  for (const [id, m] of treasureMeshes) {
-    if (!ids.has(id)) { world.remove(m); treasureMeshes.delete(id); }
-  }
-  list.forEach(t => { if (!treasureMeshes.has(t.id)) addTreasureMesh(t); });
+function inDumpZone(p) {
+  return Math.hypot(p.x - DUMP_ZONE.x, p.z - DUMP_ZONE.z) <= DUMP_ZONE.radius;
 }
 
-function updateWaterLevel(level) {
-  if (lakeWater) lakeWater.position.y = level * 10;
-  const bar = document.getElementById('water-bar');
-  if (bar) bar.style.width = `${level * 100}%`;
+// Проверка нахождения в озере
+function inLake(p) {
+  return Math.sqrt(p.x * p.x + p.z * p.z) <= LAKE_RADIUS;
 }
 
-function updateBucketUI() {
-  const pct = myBucket.capacity > 0 ? (myBucket.fill / myBucket.capacity) * 100 : 0;
-  const bar = document.getElementById('bucket-bar');
-  const text = document.getElementById('bucket-text');
-  const statusEl = document.getElementById('bucket-status');
-  
-  if (bar) bar.style.width = pct + '%';
-  if (text) text.textContent = `${Math.floor(myBucket.fill)} / ${myBucket.capacity} л`;
-  if (statusEl) {
-    statusEl.className = '';
-    if (myBucket.dumping) {
-      statusEl.textContent = '💧 СБРОС...';
-      statusEl.classList.add('dumping');
-    } else if (myBucket.fill >= myBucket.capacity - 1) {
-      const bossHint = bossData ? ' к красной зоне у ПРОБКИ' : ' на берег к зеленой зоне';
-      statusEl.textContent = `Бак полон → беги${bossHint}`;
-      statusEl.classList.add('full');
-    }
-  }
+function buildBucketState(p) {
+  const dumping = p.bucketFill > 0 && (inDumpZone(p) || inBossZone(p));
+  return {
+    bucketFill: p.bucketFill,
+    bucketCapacity: bucketCapacity(),
+    pumpSpeed: pumpSpeed(),
+    dumping,
+  };
 }
 
-function updateCoins() {
-  const displayCoins = Math.floor(state.coins);
-  const coinsEl = document.getElementById('coins');
-  const shopCoinsEl = document.getElementById('shop-coins');
-  
-  if (coinsEl) coinsEl.textContent = displayCoins;
-  if (shopCoinsEl) shopCoinsEl.textContent = displayCoins;
-  
-  document.querySelectorAll('.upgrade button').forEach(btn => {
-    const key = btn.dataset.key;
-    const def = state.upgradeDefs[key];
-    if (!def) return;
-    const maxed = state.upgrades[key] >= def.maxLevel || def.cost === null;
-    if (maxed) { btn.disabled = true; btn.textContent = 'МАКС'; }
-    else { btn.disabled = displayCoins < def.cost; btn.textContent = `Купить · ${def.cost} 💰`; }
+function serializeBoss() {
+  const b = WORLD.boss;
+  if (!b) return null;
+  return {
+    active: b.active,
+    x: b.x, z: b.z, radius: b.radius,
+    locks: b.locks.map(l => ({
+      id: l.id, hp: l.hp, maxHp: l.maxHp,
+      defeated: l.defeated, offset: l.offset,
+    })),
+    currentLock: b.currentLock,
+  };
+}
+
+function activateBoss() {
+  WORLD.boss = {
+    active: true,
+    x: 0, z: 0, radius: 10,
+    locks: [
+      { id: 0, hp: BOSS_LOCK_HP, maxHp: BOSS_LOCK_HP, offset: { x: 0,  z: -6 }, defeated: false },
+      { id: 1, hp: BOSS_LOCK_HP, maxHp: BOSS_LOCK_HP, offset: { x: -5, z: 3  }, defeated: false },
+      { id: 2, hp: BOSS_LOCK_HP, maxHp: BOSS_LOCK_HP, offset: { x: 5,  z: 3  }, defeated: false },
+    ],
+    currentLock: 0,
+    attackTimer: BOSS_ATTACK_MS,
+    warningTimer: 0,
+    wave: null,
+  };
+  io.emit('bossSpawn', serializeBoss());
+}
+
+function spawnTreasure() {
+  const roll = Math.random();
+  let type = 'coin';
+  if (roll > 0.92) type = 'chest';
+  else if (roll > 0.7) type = 'pearl';
+  WORLD.treasures.push({
+    id: Math.random().toString(36).substr(2, 9),
+    x: (Math.random() - 0.5) * 160,
+    z: (Math.random() - 0.5) * 160,
+    type,
   });
 }
+for (let i = 0; i < 8; i++) spawnTreasure();
 
-function renderShop() {
-  const list = document.getElementById('upgrade-list');
-  if (!list) return;
-  
-  if (list.children.length === 0) {
-    for (const [key, def] of Object.entries(state.upgradeDefs)) {
-      const div = document.createElement('div');
-      div.className = 'upgrade';
-      div.innerHTML = `
-        <div class="name">${def.name} <span class="level" id="lvl-${key}"></span></div>
-        <div class="desc">${def.desc}</div>
-        <button data-key="${key}">Купить</button>`;
-      div.querySelector('button').addEventListener('click', () => socket.emit('buyUpgrade', key));
-      list.appendChild(div);
+const TREASURE_VALUE = { coin: 10, pearl: 25, chest: 50 };
+
+io.on('connection', (socket) => {
+  // Спавним игрока ровно в центре озера
+  WORLD.players[socket.id] = {
+    x: 0,
+    y: 0,
+    z: 0,
+    color: `hsl(${Math.random() * 360}, 70%, 55%)`,
+    name: `Игрок_${socket.id.substr(0, 4)}`,
+    bucketFill: 0,
+  };
+
+  socket.emit('init', {
+    waterLevel: WORLD.currentWater / WORLD.totalWater,
+    players: WORLD.players,
+    treasures: WORLD.treasures,
+    myId: socket.id,
+    dumpZone: DUMP_ZONE,
+    lakeRadius: LAKE_RADIUS,
+    bucketState: buildBucketState(WORLD.players[socket.id]),
+    bossState: serializeBoss(),
+    ...buildShopState(),
+  });
+
+  socket.broadcast.emit('playerJoined', { id: socket.id, player: WORLD.players[socket.id] });
+
+  socket.on('move', (data) => {
+    const p = WORLD.players[socket.id];
+    if (!p) return;
+    p.x = data.x; p.y = data.y; p.z = data.z;
+    socket.broadcast.emit('playerMoved', { id: socket.id, position: data });
+  });
+
+  socket.on('drink', () => {
+    if (socket.lastDrink && Date.now() - socket.lastDrink < 50) return;
+    socket.lastDrink = Date.now();
+
+    const p = WORLD.players[socket.id];
+    if (!p) return;
+    
+    if (!inLake(p)) {
+      socket.emit('bucketError', { message: 'Вы на суше! Зайдите в озеро.' });
+      return;
     }
+
+    if (inDumpZone(p) || inBossZone(p)) return;
+
+    const cap = bucketCapacity();
+    if (p.bucketFill >= cap) {
+      socket.emit('bucketError', { message: 'Бак полон' });
+      return;
+    }
+
+    const actual = Math.min(pumpSpeed() * 0.05, cap - p.bucketFill);
+    p.bucketFill += actual;
+
+    if (!WORLD.boss || !WORLD.boss.active) {
+      WORLD.currentWater = Math.max(0, WORLD.currentWater - actual);
+    }
+    waterDirty = true;
+
+    socket.emit('bucketState', buildBucketState(p));
+  });
+
+  socket.on('collectTreasure', (treasureId) => {
+    const idx = WORLD.treasures.findIndex(t => t.id === treasureId);
+    if (idx === -1) return;
+
+    const [t] = WORLD.treasures.splice(idx, 1);
+    const mult = 1 + WORLD.upgrades.multiplier * 0.25;
+    const earned = Math.round(TREASURE_VALUE[t.type] * mult);
+    WORLD.coins += earned;
+
+    io.emit('treasureCollected', {
+      id: treasureId, coins: earned, total: Math.floor(WORLD.coins), treasures: WORLD.treasures,
+    });
+
+    setTimeout(spawnTreasure, 3000);
+  });
+
+  socket.on('buyUpgrade', (key) => {
+    if (!UPGRADES[key]) return;
+    if (WORLD.upgrades[key] >= UPGRADES[key].maxLevel) return;
+    const cost = costFor(key);
+    if (cost === null) return;
+    if (Math.floor(WORLD.coins) < cost) {
+      socket.emit('shopError', { message: 'Недостаточно монет' });
+      return;
+    }
+    WORLD.coins -= cost;
+    WORLD.upgrades[key] += 1;
+    io.emit('shopUpdate', buildShopState());
+  });
+
+  socket.on('disconnect', () => {
+    delete WORLD.players[socket.id];
+    io.emit('playerLeft', socket.id);
+  });
+});
+
+setInterval(() => {
+  if (!WORLD.boss && WORLD.currentWater / WORLD.totalWater <= BOSS_THRESHOLD) {
+    WORLD.currentWater = WORLD.totalWater * BOSS_THRESHOLD;
+    activateBoss();
+    waterDirty = true;
   }
-  for (const [key, def] of Object.entries(state.upgradeDefs)) {
-    const el = document.getElementById(`lvl-${key}`);
-    if (el) el.textContent = `[${state.upgrades[key]}/${def.maxLevel}]`;
-  }
-  updateCoins();
-}
 
-function toast(msg) {
-  const el = document.getElementById('toast');
-  if (!el) return;
-  el.textContent = msg;
-  el.classList.add('show');
-  clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.remove('show'), 1800);
-}
+  if (WORLD.boss && WORLD.boss.active) {
+    const b = WORLD.boss;
 
-// --- Игровой цикл ---
-const clock = new THREE.Clock();
-const forward = new THREE.Vector3();
-const right = new THREE.Vector3();
-const moveVec = new THREE.Vector3();
-
-function animate() {
-  requestAnimationFrame(animate);
-  const dt = clock.getDelta();
-  const now = performance.now();
-  const t = clock.elapsedTime;
-
-  if (dumpZoneRing) {
-    dumpZoneRing.material.opacity = 0.4 + Math.sin(t * 3) * 0.2;
-    const s = 1 + Math.sin(t * 2) * 0.05;
-    dumpZoneRing.scale.set(s, s, s);
-  }
-
-  if (lakeWater && lakeWater.position.y > 0.1) {
-    lakeWater.position.y += Math.sin(t * 2) * 0.005;
-  }
-
-  if (bossGroup) {
-    bossGroup.rotation.y = t * 0.4;
-    if (bossGroup.userData.shaking) {
-      bossGroup.position.x = bossData.x + (Math.random() - 0.5) * 0.4;
-      bossGroup.position.z = bossData.z + (Math.random() - 0.5) * 0.4;
+    if (!b.wave) {
+      if (b.warningTimer > 0) {
+        b.warningTimer -= 100;
+        if (b.warningTimer <= 0) {
+          b.wave = { radius: 0, maxRadius: WAVE_MAX_RADIUS, hitSet: new Set() };
+          io.emit('bossAttackStart');
+        }
+      } else {
+        b.attackTimer -= 100;
+        if (b.attackTimer <= 0) {
+          b.warningTimer = BOSS_WARN_MS;
+          b.attackTimer = BOSS_ATTACK_MS;
+          io.emit('bossWarning');
+        }
+      }
     } else {
-      bossGroup.position.x = bossData.x;
-      bossGroup.position.z = bossData.z;
-    }
-  }
+      b.wave.radius += WAVE_GROWTH;
+      io.emit('bossAttackTick', { radius: b.wave.radius });
 
-  if (myPlayer) {
-    const speedLvl = state.upgrades.speed;
-    const speed = 12 * (1 + speedLvl * 0.15) * dt;
+      for (const [id, p] of Object.entries(WORLD.players)) {
+        if (b.wave.hitSet.has(id)) continue;
+        const dist = Math.hypot(p.x - b.x, p.z - b.z);
+        if (dist <= b.wave.radius) {
+          b.wave.hitSet.add(id);
+          const angle = Math.atan2(p.z - b.z, p.x - b.x);
+          p.x = Math.max(-95, Math.min(95, b.x + Math.cos(angle) * WAVE_KNOCKBACK));
+          p.z = Math.max(-95, Math.min(95, b.z + Math.sin(angle) * WAVE_KNOCKBACK));
+          p.bucketFill = Math.max(0, p.bucketFill * (1 - WAVE_STEAL_PCT));
+          if (p.bucketFill <= 0.01) p.bucketFill = 0;
+          io.emit('playerMoved', { id, position: { x: p.x, y: p.y, z: p.z } });
+          io.to(id).emit('bossHit');
+          io.to(id).emit('bucketState', buildBucketState(p));
+        }
+      }
 
-    forward.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
-    right.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
-
-    moveVec.set(0, 0, 0);
-    if (keys.KeyW) moveVec.add(forward);
-    if (keys.KeyS) moveVec.sub(forward);
-    if (keys.KeyD) moveVec.add(right);
-    if (keys.KeyA) moveVec.sub(right);
-
-    let moved = false;
-    if (moveVec.lengthSq() > 0) {
-      moveVec.normalize();
-      myPlayer.position.x += moveVec.x * speed;
-      myPlayer.position.z += moveVec.z * speed;
-      moved = true;
-    }
-
-    myPlayer.position.x = Math.max(-95, Math.min(95, myPlayer.position.x));
-    myPlayer.position.z = Math.max(-95, Math.min(95, myPlayer.position.z));
-
-    if (moved) {
-      socket.emit('move', {
-        x: myPlayer.position.x, y: myPlayer.position.y - 1.25, z: myPlayer.position.z, rotY: yaw
-      });
-    }
-
-    camera.position.copy(myPlayer.position); 
-    camera.rotation.set(pitch, yaw, 0);      
-
-    const canDrink = myBucket.fill < myBucket.capacity - 0.5 && !myBucket.dumping;
-
-    if (keys.Space && canDrink && now - lastDrinkSent > 50) {
-      socket.emit('drink');
-      lastDrinkSent = now;
-    }
-
-    const magnetRadius = 3 + state.upgrades.magnet; 
-    for (const [id, mesh] of treasureMeshes) {
-      const dx = myPlayer.position.x - mesh.position.x;
-      const dz = myPlayer.position.z - mesh.position.z;
-      if (Math.sqrt(dx * dx + dz * dz) < magnetRadius) {
-        socket.emit('collectTreasure', id);
+      if (b.wave.radius >= b.wave.maxRadius) {
+        b.wave = null;
+        io.emit('bossAttackEnd');
       }
     }
   }
 
-  renderer.render(scene, camera);
-}
+  const coinMult = 1 + WORLD.upgrades.multiplier * 0.25;
 
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  for (const [id, p] of Object.entries(WORLD.players)) {
+    if (p.bucketFill <= 0) {
+      if (p.bucketFill !== 0) {
+        p.bucketFill = 0;
+        io.to(id).emit('bucketState', buildBucketState(p));
+      }
+      continue;
+    }
+
+    if (inBossZone(p) && WORLD.boss && WORLD.boss.active) {
+      const b = WORLD.boss;
+      const drain = Math.min(dumpRate() * 0.1, p.bucketFill);
+      p.bucketFill -= drain;
+      WORLD.coins += drain * 0.15 * coinMult;
+      waterDirty = true;
+
+      if (b.currentLock < b.locks.length) {
+        const lock = b.locks[b.currentLock];
+        lock.hp = Math.max(0, lock.hp - (drain * BOSS_DAMAGE_MULT));
+
+        if (lock.hp <= 0) {
+          lock.defeated = true;
+          b.currentLock++;
+          io.emit('bossLockDefeated', { id: lock.id });
+          io.emit('bossUpdate', serializeBoss());
+
+          if (b.currentLock >= b.locks.length) {
+            b.active = false;
+            WORLD.currentWater = 0;
+            waterDirty = true;
+            io.emit('bossDefeated');
+          }
+        } else {
+          io.emit('bossUpdate', serializeBoss());
+        }
+      }
+      if (p.bucketFill <= 0.01) p.bucketFill = 0;
+      io.to(id).emit('bucketState', buildBucketState(p));
+      continue;
+    }
+
+    if (inDumpZone(p)) {
+      const drain = Math.min(dumpRate() * 0.1, p.bucketFill);
+      p.bucketFill -= drain;
+      WORLD.coins += drain * 0.1 * coinMult;
+      waterDirty = true;
+
+      if (!WORLD.boss || !WORLD.boss.active) {
+        WORLD.currentWater = Math.max(0, WORLD.currentWater - drain);
+      }
+      if (p.bucketFill <= 0.01) p.bucketFill = 0;
+      io.to(id).emit('bucketState', buildBucketState(p));
+    }
+  }
+}, 100);
+
+setInterval(() => {
+  if (!waterDirty) return;
+  waterDirty = false;
+  const cap = bucketCapacity();
+  const buckets = {};
+  for (const [id, p] of Object.entries(WORLD.players)) {
+    buckets[id] = p.bucketFill / cap;
+  }
+  io.emit('waterUpdate', {
+    waterLevel: WORLD.currentWater / WORLD.totalWater,
+    treasures: WORLD.treasures,
+    playerBuckets: buckets,
+    coins: Math.floor(WORLD.coins)
+  });
+}, 150);
+
+app.use(express.static(path.join(__dirname, 'public')));
+app.get('/health', (req, res) => res.send('ok'));
+
+const PORT = process.env.PORT || 3000;
+httpServer.listen(PORT, () => {
+  console.log(`Сервер запущен на http://localhost:${PORT}`);
 });
