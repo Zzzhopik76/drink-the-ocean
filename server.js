@@ -38,7 +38,7 @@ const WAVE_KNOCKBACK   = 15;
 const BOSS_DAMAGE_MULT = 2.0;
 
 const WORLD = {
-  totalWater: 500000, // <-- ТЕПЕРЬ 500 000
+  totalWater: 500000,
   currentWater: 500000,
   coins: 0,
   upgrades: { bucket: 0, pumpSpeed: 0, dumpSpeed: 0, speed: 0, magnet: 0, multiplier: 0 },
@@ -129,6 +129,9 @@ function activateBoss() {
 }
 
 function spawnTreasure() {
+  // Не спавним больше 40 сундуков одновременно
+  if (WORLD.treasures.length >= 40) return;
+
   const roll = Math.random();
   let type = 'coin';
   if (roll > 0.92) type = 'chest';
@@ -140,39 +143,36 @@ function spawnTreasure() {
     type,
   });
 }
-for (let i = 0; i < 8; i++) spawnTreasure();
+
+// Стартовый спавн (25 штук)
+for (let i = 0; i < 25; i++) spawnTreasure();
 
 const TREASURE_VALUE = { coin: 10, pearl: 25, chest: 50 };
 
 io.on('connection', (socket) => {
-  // Ждем, пока клиент пришлет имя (событие 'register')
-  socket.on('register', (data) => {
-    const playerName = data.name ? data.name.substring(0, 12) : `Игрок_${socket.id.substr(0, 4)}`;
+  WORLD.players[socket.id] = {
+    x: (Math.random() - 0.5) * 20,
+    y: 0,
+    z: (Math.random() - 0.5) * 20,
+    color: `hsl(${Math.random() * 360}, 70%, 55%)`,
+    name: `Игрок_${socket.id.substr(0, 4)}`,
+    bucketFill: 0,
+    isDrinking: false,
+  };
 
-    WORLD.players[socket.id] = {
-      x: 0,
-      y: 0,
-      z: 0,
-      color: `hsl(${Math.random() * 360}, 70%, 55%)`,
-      name: playerName,
-      bucketFill: 0,
-      isDrinking: false,
-    };
-
-    socket.emit('init', {
-      waterLevel: WORLD.currentWater / WORLD.totalWater,
-      players: WORLD.players,
-      treasures: WORLD.treasures,
-      myId: socket.id,
-      dumpZone: DUMP_ZONE,
-      lakeRadius: LAKE_RADIUS,
-      bucketState: buildBucketState(WORLD.players[socket.id]),
-      bossState: serializeBoss(),
-      ...buildShopState(),
-    });
-
-    socket.broadcast.emit('playerJoined', { id: socket.id, player: WORLD.players[socket.id] });
+  socket.emit('init', {
+    waterLevel: WORLD.currentWater / WORLD.totalWater,
+    players: WORLD.players,
+    treasures: WORLD.treasures,
+    myId: socket.id,
+    dumpZone: DUMP_ZONE,
+    lakeRadius: LAKE_RADIUS,
+    bucketState: buildBucketState(WORLD.players[socket.id]),
+    bossState: serializeBoss(),
+    ...buildShopState(),
   });
+
+  socket.broadcast.emit('playerJoined', { id: socket.id, player: WORLD.players[socket.id] });
 
   socket.on('move', (data) => {
     const p = WORLD.players[socket.id];
@@ -204,7 +204,8 @@ io.on('connection', (socket) => {
       id: treasureId, coins: earned, total: Math.floor(WORLD.coins), treasures: WORLD.treasures,
     });
 
-    setTimeout(spawnTreasure, 3000);
+    // Быстрый респавн (через 1.5 секунды)
+    setTimeout(spawnTreasure, 1500);
   });
 
   socket.on('buyUpgrade', (key) => {
@@ -222,10 +223,8 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
-    if (WORLD.players[socket.id]) {
-      delete WORLD.players[socket.id];
-      io.emit('playerLeft', socket.id);
-    }
+    delete WORLD.players[socket.id];
+    io.emit('playerLeft', socket.id);
   });
 });
 
