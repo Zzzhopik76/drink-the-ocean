@@ -1,19 +1,17 @@
 import * as THREE from 'three';
 
-// Ждем ввода имени, прежде чем подключаться
-let socket = null;
-let playerName = '';
-
-document.getElementById('start-btn').addEventListener('click', () => {
+// Ждем сигнала от HTML, что игрок ввел ник и нажал кнопку
+window.addEventListener('startGame', () => {
   const input = document.getElementById('nickname-input').value.trim();
-  playerName = input || 'Безымянный';
+  const playerName = input || 'Безымянный';
   
-  document.getElementById('login-screen').style.display = 'none';
-  document.getElementById('game-ui').style.display = 'block';
+  if (typeof io === 'undefined') {
+    alert('Ошибка: Socket.io не загружен. Проверьте интернет.');
+    return;
+  }
 
-  // Подключаемся к серверу
-  socket = io();
-  initGame();
+  const socket = io();
+  initGame(socket, playerName);
 });
 
 // ==========================================
@@ -63,49 +61,40 @@ function createWaterBump() {
   return tex;
 }
 
-// Генератор ника над головой
 function createNameTag(name) {
   const canvas = document.createElement('canvas');
   canvas.width = 256; canvas.height = 64;
   const ctx = canvas.getContext('2d');
   ctx.font = 'bold 30px Arial';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  
-  // Черная обводка для читаемости
   ctx.strokeStyle = 'black'; ctx.lineWidth = 6;
   ctx.strokeText(name, 128, 32);
-  
   ctx.fillStyle = 'white';
   ctx.fillText(name, 128, 32);
 
   const tex = new THREE.CanvasTexture(canvas);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
   sprite.scale.set(4, 1, 1);
-  sprite.position.y = 4.5; // Над головой
+  sprite.position.y = 4.5;
   return sprite;
 }
 
-// Моделька как в Роблоксе
 function createRobloxModel(color) {
   const group = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: 0.5 });
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xffcc99, roughness: 0.6 });
 
-  // Туловище
   const torso = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.4, 0.6), bodyMat);
   torso.position.y = 1.5; torso.castShadow = true; group.add(torso);
 
-  // Голова
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), skinMat);
   head.position.y = 2.6; head.castShadow = true; group.add(head);
 
-  // Руки
   const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.4, 0.5), bodyMat);
   leftArm.position.set(-0.8, 1.5, 0); leftArm.castShadow = true; group.add(leftArm);
   const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.4, 0.5), bodyMat);
   rightArm.position.set(0.8, 1.5, 0); rightArm.castShadow = true; group.add(rightArm);
 
-  // Ноги
   const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.5, 0.5), bodyMat);
   leftLeg.position.set(-0.3, 0.2, 0); leftLeg.castShadow = true; group.add(leftLeg);
   const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.5, 0.5), bodyMat);
@@ -133,8 +122,12 @@ const myBucket = { fill: 0, capacity: 300, pumpSpeed: 50, dumping: false };
 const keys = { KeyW: false, KeyA: false, KeyS: false, KeyD: false, Space: false };
 let isDrinkingSent = false, yaw = 0, pitch = 0;
 const PI_2 = Math.PI / 2;
+let socket = null, playerName = '';
 
-function initGame() {
+function initGame(s, pName) {
+  socket = s;
+  playerName = pName;
+
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0xffa07a); 
   scene.fog = new THREE.Fog(0xffa07a, 80, 250);
@@ -207,7 +200,6 @@ function initGame() {
     }
   }
 
-  // Озеро
   const beach = new THREE.Mesh(
     new THREE.RingGeometry(65, 85, 64),
     new THREE.MeshStandardMaterial({ map: sandTex, color: 0xffeebb, roughness: 0.9 })
@@ -229,7 +221,6 @@ function initGame() {
   );
   lakeDepth.rotation.x = -Math.PI / 2; lakeDepth.position.set(0, 0.1, 0); world.add(lakeDepth);
 
-  // Унитаз
   const shore = new THREE.Mesh(
     new THREE.CircleGeometry(15, 32),
     new THREE.MeshStandardMaterial({ color: 0xeeddcc, map: sandTex })
@@ -270,9 +261,8 @@ function initGame() {
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
   sprite.scale.set(18, 4.5, 1); sprite.position.set(0, 9, -85); world.add(sprite);
 
-  // Управление
   document.body.addEventListener('click', () => {
-    if (!document.pointerLockElement && !document.getElementById('login-screen').style.display.includes('flex')) {
+    if (!document.pointerLockElement) {
       document.body.requestPointerLock();
     }
   });
@@ -314,7 +304,7 @@ function initGame() {
     if (me) {
       myPlayer = createRobloxModel(me.color);
       myPlayer.position.set(me.x, me.y + 1.25, me.z); 
-      myPlayer.visible = false; // Скрываем себя (вид от 1-го лица)
+      myPlayer.visible = false;
       world.add(myPlayer);
       playerMeshes.set(myId, myPlayer);
     }
@@ -417,7 +407,6 @@ function addPlayerMesh(id, data) {
   m.position.set(data.x, data.y + 1.25, data.z);
   if (data.rotY !== undefined) m.rotation.y = data.rotY;
   
-  // Добавляем ник над головой
   if (data.name) {
     const nameTag = createNameTag(data.name);
     m.add(nameTag);
