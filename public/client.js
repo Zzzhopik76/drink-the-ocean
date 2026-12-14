@@ -119,6 +119,16 @@ function createRobloxModel(color) {
 }
 
 // ==========================================
+// ФИЗИКА ЗЕМЛИ (ГЛУБИНА ОЗЕРА)
+// ==========================================
+function getGroundHeight(x, z) {
+  const dist = Math.sqrt(x*x + z*z);
+  if (dist >= 65) return 0; // За пределами озера — ровный берег
+  // Формула параболы: на центре -25, на краю 0
+  return -25 * (1 - Math.pow(dist / 65, 2));
+}
+
+// ==========================================
 // ОСНОВНАЯ ИГРА
 // ==========================================
 let scene, camera, renderer, composer, world;
@@ -140,13 +150,13 @@ const PI_2 = Math.PI / 2;
 let socket = null, playerName = '';
 let clock = new THREE.Clock();
 
-// БАННИХОП (БЕЗ ОГРАНИЧЕНИЯ СКОРОСТИ)
+// БАННИХОП (ОГРАНИЧЕНИЕ 100)
 let velocityY = 0;
 let isGrounded = true;
 const jumpForce = 12;
 const gravity = -35;
 let isHoldingSpace = false;
-let bhopSpeed = 12; // Начальная скорость
+let bhopSpeed = 12;
 
 function initGame(s, pName) {
   socket = s; playerName = pName;
@@ -297,29 +307,38 @@ function initGame(s, pName) {
   }
   world.add(instancedGrass);
 
-  // ПЕРЕКРЫТИЕ ДЛЯ БЕРЕГА (Убрали пересечение слоев)
+  // БЕРЕГ (Чуть ниже воды)
   const beach = new THREE.Mesh(
-    new THREE.RingGeometry(63, 90, 64), // Начинаем с 63, чтобы вода перекрывала край
+    new THREE.RingGeometry(63, 90, 64),
     new THREE.MeshStandardMaterial({ map: sandTex, color: 0xffeebb, roughness: 0.9 })
   );
-  beach.rotation.x = -Math.PI / 2; beach.position.set(0, 0.02, 0); beach.receiveShadow = true; world.add(beach);
+  beach.rotation.x = -Math.PI / 2; beach.position.set(0, -0.1, 0); beach.receiveShadow = true; world.add(beach);
 
-  // ГЛУБИНА ОЗЕРА (Сильно глубже к центру)
+  // ЧАША ОЗЕРА (Глубокая физическая яма)
+  const lakeBedGeo = new THREE.CircleGeometry(65, 64, 0, Math.PI * 2);
+  lakeBedGeo.rotateX(-Math.PI / 2);
+  const pos = lakeBedGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      pos.setY(i, getGroundHeight(x, z) - 0.2); // Чуть ниже, чтобы не пересекалось
+  }
+  lakeBedGeo.computeVertexNormals();
+
   lakeDepth = new THREE.Mesh(
-    new THREE.ConeGeometry(64, 40, 64), // Конус высотой 40 метров
-    new THREE.MeshStandardMaterial({ color: 0x001122, roughness: 1 })
+    lakeBedGeo,
+    new THREE.MeshStandardMaterial({ color: 0x001a33, roughness: 1 })
   );
-  lakeDepth.rotation.x = Math.PI; 
-  lakeDepth.position.set(0, -20, 0); 
+  lakeDepth.position.set(0, 0, 0);
   world.add(lakeDepth);
 
-  // ВОДА
+  // ВОДА (Плоская, на уровне 0.3)
   const waterGeo = new THREE.CircleGeometry(64.5, 64); 
   waterGeo.rotateX(-Math.PI / 2);
   lakeWater = new THREE.Mesh(
     waterGeo,
     new THREE.MeshPhysicalMaterial({ 
-      color: 0x0077be, transparent: true, opacity: 0.8, roughness: 0.05, metalness: 0.2,
+      color: 0x0077be, transparent: true, opacity: 0.6, roughness: 0.05, metalness: 0.2,
       clearcoat: 1.0, clearcoatRoughness: 0.1, bumpMap: waterBump, bumpScale: 0.05, side: THREE.DoubleSide 
     })
   );
@@ -428,7 +447,8 @@ function initGame(s, pName) {
     const me = data.players[myId];
     if (me) {
       myPlayer = createRobloxModel(me.color);
-      myPlayer.position.set(me.x, me.y + 1.25, me.z); 
+      const startGround = getGroundHeight(me.x, me.z);
+      myPlayer.position.set(me.x, startGround, me.z); // Опускаем на дно
       myPlayer.visible = false;
       world.add(myPlayer);
       playerMeshes.set(myId, myPlayer);
@@ -447,7 +467,7 @@ function initGame(s, pName) {
   socket.on('playerMoved', (d) => {
     const m = playerMeshes.get(d.id);
     if (m) {
-      m.position.lerp(new THREE.Vector3(d.position.x, d.position.y + 1.25, d.position.z), 0.4);
+      m.position.lerp(new THREE.Vector3(d.position.x, d.position.y, d.position.z), 0.4);
       if (d.position.rotY !== undefined) m.rotation.y = d.position.rotY;
       
       if (d.position.moving) {
@@ -542,7 +562,7 @@ function applyBucketState(d) {
 
 function addPlayerMesh(id, data) {
   const m = createRobloxModel(data.color);
-  m.position.set(data.x, data.y + 1.25, data.z);
+  m.position.set(data.x, data.y, data.z); // Уже передаем правильный Y
   if (data.rotY !== undefined) m.rotation.y = data.rotY;
   
   if (data.name) {
@@ -568,10 +588,10 @@ function syncTreasures(list) {
 function updateWaterLevel(level) {
   if (lakeWater) { 
     lakeWater.scale.set(level, 1, level); 
-    lakeWater.material.opacity = 0.8 * (level > 0.1 ? 1 : level * 10); 
+    lakeWater.material.opacity = 0.6 * (level > 0.1 ? 1 : level * 10); 
   }
   if (lakeDepth) {
-    lakeDepth.scale.set(level, 1, level);
+    lakeDepth.scale.set(level, 1, level); // Опускаем дно визуально
   }
   document.getElementById('water-bar').style.width = `${level * 100}%`;
 }
@@ -700,7 +720,7 @@ function playVictoryAnimation() {
   const start = performance.now();
   function animateVictory() {
     const t = (performance.now() - start) / 1000; const wp = Math.min(1, t / 2.5);
-    if (lakeWater) { lakeWater.material.opacity = 0.8 * (1 - wp); lakeWater.scale.set(1 - wp, 1, 1 - wp); }
+    if (lakeWater) { lakeWater.material.opacity = 0.6 * (1 - wp); lakeWater.scale.set(1 - wp, 1, 1 - wp); }
     if (lakeDepth) lakeDepth.material.opacity = 1 - wp;
     const sp = Math.min(1, t / 2.5); const sEase = 1 - Math.pow(1 - sp, 2);
     sun.position.y = -30 + sEase * 60; sun.position.x = -80 + sEase * 20;
@@ -741,27 +761,35 @@ function animate() {
   }
 
   if (myPlayer) {
-    // ФИЗИКА ПРЫЖКА И БАННИХОПА (Без лимита!)
+    // ФИЗИКА ПРЫЖКА И ПРОВАЛИВАНИЕ В ЯМУ
+    const groundY = getGroundHeight(myPlayer.position.x, myPlayer.position.z);
+
     if (!isGrounded) {
       velocityY += gravity * dt;
       myPlayer.position.y += velocityY * dt;
       
-      if (myPlayer.position.y <= 1.25) {
-        myPlayer.position.y = 1.25;
+      if (myPlayer.position.y <= groundY) {
+        myPlayer.position.y = groundY;
         velocityY = 0;
         isGrounded = true;
 
-        // Если зажали пробел — ускоряемся
         if (isHoldingSpace) {
           velocityY = jumpForce;
           isGrounded = false;
-          bhopSpeed *= 1.08; // Прибавка к скорости
+          bhopSpeed *= 1.08;
+          if (bhopSpeed > 100) bhopSpeed = 100; // ОГРАНИЧЕНИЕ СКОРОСТИ 100
         } else {
-          bhopSpeed = 12; // Сброс скорости, если не прыгаем
+          bhopSpeed = 12; 
         }
       }
     } else {
-      bhopSpeed = 12; 
+      // Если ты идешь с ровного берега и попадаешь на глубину, ты падаешь
+      if (myPlayer.position.y > groundY + 0.1) {
+        isGrounded = false;
+      } else {
+        myPlayer.position.y = groundY;
+        bhopSpeed = 12;
+      }
     }
 
     const currentSpeed = bhopSpeed;
@@ -781,12 +809,15 @@ function animate() {
     myPlayer.position.z = Math.max(-95, Math.min(95, myPlayer.position.z));
 
     if (moved || !isGrounded) {
-      socket.emit('move', { x: myPlayer.position.x, y: myPlayer.position.y - 1.25, z: myPlayer.position.z, rotY: yaw, moving: moved });
+      socket.emit('move', { x: myPlayer.position.x, y: myPlayer.position.y, z: myPlayer.position.z, rotY: yaw, moving: moved });
     } else {
-      socket.emit('move', { x: myPlayer.position.x, y: myPlayer.position.y - 1.25, z: myPlayer.position.z, rotY: yaw, moving: false });
+      socket.emit('move', { x: myPlayer.position.x, y: myPlayer.position.y, z: myPlayer.position.z, rotY: yaw, moving: false });
     }
 
-    camera.position.copy(myPlayer.position); camera.rotation.set(pitch, yaw, 0);      
+    // КАМЕРА НА УРОВНЕ ГЛАЗ
+    camera.position.copy(myPlayer.position); 
+    camera.position.y += 2.5; // Поднимаем камеру на уровень головы
+    camera.rotation.set(pitch, yaw, 0);      
 
     const magnetRadius = 3 + state.upgrades.magnet; 
     for (const [id, mesh] of treasureMeshes) {
