@@ -124,7 +124,6 @@ function createRobloxModel(color) {
 function getGroundHeight(x, z) {
   const dist = Math.sqrt(x*x + z*z);
   if (dist >= 65) return 0; // За пределами озера — ровный берег
-  // Формула параболы: на центре -25, на краю 0
   return -25 * (1 - Math.pow(dist / 65, 2));
 }
 
@@ -150,7 +149,6 @@ const PI_2 = Math.PI / 2;
 let socket = null, playerName = '';
 let clock = new THREE.Clock();
 
-// БАННИХОП (ОГРАНИЧЕНИЕ 100)
 let velocityY = 0;
 let isGrounded = true;
 const jumpForce = 12;
@@ -247,10 +245,13 @@ function initGame(s, pName) {
   sunMesh.position.set(200, 150, -200);
   scene.add(sunMesh);
 
-  // ЗЕМЛЯ ВОКРУГ ОЗЕРА (Вместо сплошного квадрата, кольцо с дыркой!)
+  // ЗЕМЛЯ ВОКРУГ ОЗЕРА (Двусторонняя, чтобы не просвечивала изнутри)
   const outerGround = new THREE.Mesh(
     new THREE.RingGeometry(64.9, 400, 64),
-    new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.9, bumpMap: sandTex, bumpScale: 0.05 }) 
+    new THREE.MeshStandardMaterial({ 
+      map: sandTex, roughness: 0.9, bumpMap: sandTex, bumpScale: 0.05,
+      side: THREE.DoubleSide // ВАЖНО: Чтобы земля была видна снизу
+    }) 
   );
   outerGround.rotation.x = -Math.PI / 2; outerGround.position.y = 0; outerGround.receiveShadow = true; world.add(outerGround);
 
@@ -267,7 +268,7 @@ function initGame(s, pName) {
       const angle = (i / count) * Math.PI * 2 + (Math.random() * 0.5);
       const r = radius + (Math.random() - 0.5) * 10;
       const x = Math.cos(angle) * r, z = Math.sin(angle) * r;
-      if (z < -60 && x > -25 && x < 25) continue; // Коридор
+      if (z < -60 && x > -25 && x < 25) continue; 
 
       const tree = new THREE.Group();
       const trunk = new THREE.Mesh(trunkGeo, trunkMat);
@@ -308,8 +309,11 @@ function initGame(s, pName) {
   }
   world.add(instancedGrass);
 
-  // ЧАША ОЗЕРА (Спускается вниз к центру)
-  const lakeBedGeo = new THREE.CircleGeometry(65, 64, 0, Math.PI * 2);
+  // ==========================================
+  // ИСПРАВЛЕНО: ГЛАДКАЯ ЧАША ОЗЕРА (Вместо пирамиды)
+  // ==========================================
+  // Используем RingGeometry с 32 радиальными сегментами, чтобы чаша была круглой и гладкой
+  const lakeBedGeo = new THREE.RingGeometry(0.01, 65, 64, 32);
   lakeBedGeo.rotateX(-Math.PI / 2);
   const pos = lakeBedGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -321,12 +325,12 @@ function initGame(s, pName) {
 
   lakeDepth = new THREE.Mesh(
     lakeBedGeo,
-    new THREE.MeshStandardMaterial({ map: sandTex, color: 0x8899aa, roughness: 1 }) // Дно тоже текстурное
+    new THREE.MeshStandardMaterial({ map: sandTex, color: 0x667788, roughness: 1, side: THREE.DoubleSide })
   );
   lakeDepth.position.set(0, 0, 0);
   world.add(lakeDepth);
 
-  // ВОДА (Плоская)
+  // ВОДА
   const waterGeo = new THREE.CircleGeometry(65, 64); 
   waterGeo.rotateX(-Math.PI / 2);
   lakeWater = new THREE.Mesh(
@@ -390,7 +394,6 @@ function initGame(s, pName) {
     }
   });
 
-  // Прыжок (Баннихоп)
   addEventListener('keydown', (e) => {
     if (e.code in keys) keys[e.code] = true;
     if (e.code === 'Space') {
@@ -408,7 +411,6 @@ function initGame(s, pName) {
     if (e.code === 'Space') isHoldingSpace = false;
   });
 
-  // Питье на ЛКМ
   document.addEventListener('mousedown', (e) => {
     if (e.button === 0 && document.pointerLockElement === document.body && !isDrinkingSent) {
       socket.emit('drinkStart');
@@ -810,15 +812,12 @@ function animate() {
     camera.position.y += 2.5; 
     camera.rotation.set(pitch, yaw, 0);      
 
-    // ==========================================
-    // ЭФФЕКТ ПОГРУЖЕНИЯ (Меняем туман при входе в воду)
-    // ==========================================
-    if (camera.position.y < 0.2) { // Под водой
+    if (camera.position.y < 0.2) {
       scene.fog.color.setHex(0x003366);
       scene.fog.near = 0;
       scene.fog.far = 40;
       scene.background.setHex(0x003366);
-    } else { // Над водой
+    } else {
       scene.fog.color.setHex(0x87CEEB);
       scene.fog.near = 100;
       scene.fog.far = 250;
