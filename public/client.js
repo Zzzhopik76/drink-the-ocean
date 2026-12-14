@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 window.addEventListener('startGame', () => {
   const input = document.getElementById('nickname-input').value.trim();
@@ -117,7 +121,7 @@ function createRobloxModel(color) {
 // ==========================================
 // ОСНОВНАЯ ИГРА
 // ==========================================
-let scene, camera, renderer, world;
+let scene, camera, renderer, composer, world;
 let sandTex, barkTex, waterBump, grassTex;
 let lakeWater, lakeDepth, dumpZoneRing, toiletWater, skyMesh;
 let myId = null, myPlayer = null;
@@ -130,17 +134,22 @@ const treasureColors = { coin: 0xffd700, pearl: 0xf0f0ff, chest: 0x8B4513 };
 
 const state = { coins: 0, upgrades: {}, upgradeDefs: {}, collected: 0 };
 const myBucket = { fill: 0, capacity: 300, pumpSpeed: 50, dumping: false };
-const keys = { KeyW: false, KeyA: false, KeyS: false, KeyD: false, Space: false };
+const keys = { KeyW: false, KeyA: false, KeyS: false, KeyD: false };
 let isDrinkingSent = false, yaw = 0, pitch = 0;
 const PI_2 = Math.PI / 2;
 let socket = null, playerName = '';
 let clock = new THREE.Clock();
 
+// Физика прыжка
+let velocityY = 0;
+let isGrounded = true;
+const jumpForce = 12;
+const gravity = -35;
+
 function initGame(s, pName) {
   socket = s; playerName = pName;
 
   scene = new THREE.Scene();
-  // ГОЛУБОЕ НЕБО И ТУМАН
   scene.background = new THREE.Color(0x87CEEB); 
   scene.fog = new THREE.Fog(0x87CEEB, 100, 250);
 
@@ -149,17 +158,28 @@ function initGame(s, pName) {
 
   renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); 
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  // Убрали ACESFilmicToneMapping, чтобы не было пересвета
   document.body.appendChild(renderer.domElement);
+
+  // ВОЗВРАЩАЕМ МЯГКИЙ BLOOM
+  const renderScene = new RenderPass(scene, camera);
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.35, 0.4, 0.85);
+  bloomPass.threshold = 0.8; // Свечение только для очень ярких объектов
+  bloomPass.strength = 0.35; // Слабая интенсивность
+  bloomPass.radius = 0.4;
+  const outputPass = new OutputPass();
+  
+  composer = new EffectComposer(renderer);
+  composer.addPass(renderScene);
+  composer.addPass(bloomPass);
+  composer.addPass(outputPass);
 
   const crosshair = document.createElement('div');
   crosshair.style.cssText = 'position:fixed;top:50%;left:50%;width:8px;height:8px;background:rgba(255,255,255,0.8);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:100;box-shadow:0 0 4px black;';
   document.body.appendChild(crosshair);
 
-  // МЯГКИЙ ДНЕВНОЙ СВЕТ
   const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.8);
   scene.add(hemiLight);
   
@@ -180,12 +200,11 @@ function initGame(s, pName) {
   waterBump = createWaterBump();
   grassTex = createGrassTexture();
 
-  // Небо (Шейдер без заката)
   const skyGeo = new THREE.SphereGeometry(500, 32, 15);
   const skyMat = new THREE.ShaderMaterial({
     uniforms: {
-      topColor: { value: new THREE.Color(0x0077ff) }, // Голубой
-      bottomColor: { value: new THREE.Color(0x87CEEB) }, // Светло-голубой
+      topColor: { value: new THREE.Color(0x0077ff) }, 
+      bottomColor: { value: new THREE.Color(0x87CEEB) }, 
       offset: { value: 33 },
       exponent: { value: 0.6 }
     },
@@ -213,21 +232,18 @@ function initGame(s, pName) {
   skyMesh = new THREE.Mesh(skyGeo, skyMat);
   scene.add(skyMesh);
 
-  // Солнце
   const sunGeo = new THREE.SphereGeometry(15, 32, 32);
   const sunMat = new THREE.MeshBasicMaterial({ color: 0xffffcc });
   const sunMesh = new THREE.Mesh(sunGeo, sunMat);
   sunMesh.position.set(200, 150, -200);
   scene.add(sunMesh);
 
-  // Земля
   const sand = new THREE.Mesh(
     new THREE.PlaneGeometry(400, 400),
     new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.9, bumpMap: sandTex, bumpScale: 0.05 }) 
   );
   sand.rotation.x = -Math.PI / 2; sand.receiveShadow = true; world.add(sand);
 
-  // Лес (Очищен путь к зоне сброса)
   const trunkGeo = new THREE.CylinderGeometry(0.6, 1.0, 6, 8);
   const trunkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.8 });
   const leavesMat1 = new THREE.MeshStandardMaterial({ color: 0x1a4d2e, roughness: 0.9 });
@@ -242,7 +258,7 @@ function initGame(s, pName) {
       const r = radius + (Math.random() - 0.5) * 10;
       const x = Math.cos(angle) * r, z = Math.sin(angle) * r;
       
-      // ОЧИЩАЕМ КОРИДОР К УНИТАЗУ (ось Z от -60 до -110, ширина 50)
+      // Коридор к унитазу
       if (z < -60 && x > -25 && x < 25) continue; 
 
       const tree = new THREE.Group();
@@ -262,7 +278,6 @@ function initGame(s, pName) {
     }
   }
 
-  // Трава (Тоже очищена)
   const grassGeo = new THREE.PlaneGeometry(2, 2);
   const grassMat = new THREE.MeshStandardMaterial({ 
     map: grassTex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, color: 0x88ff88 
@@ -276,7 +291,6 @@ function initGame(s, pName) {
     const gx = Math.cos(angle) * dist;
     const gz = Math.sin(angle) * dist;
     
-    // ПРОПУСКАЕМ ТРАВУ В КОРИДОРЕ
     if (gz < -60 && gx > -25 && gx < 25) { i--; continue; }
 
     dummy.position.set(gx, 1, gz);
@@ -287,7 +301,6 @@ function initGame(s, pName) {
   }
   world.add(instancedGrass);
 
-  // Озеро
   const beach = new THREE.Mesh(
     new THREE.RingGeometry(65, 90, 64),
     new THREE.MeshStandardMaterial({ map: sandTex, color: 0xffeebb, roughness: 0.9 })
@@ -312,7 +325,6 @@ function initGame(s, pName) {
   );
   lakeDepth.rotation.x = -Math.PI / 2; lakeDepth.position.set(0, 0.1, 0); world.add(lakeDepth);
 
-  // Зона сброса и Унитаз
   const shore = new THREE.Mesh(
     new THREE.CircleGeometry(15, 32),
     new THREE.MeshStandardMaterial({ color: 0xeeddcc, map: sandTex })
@@ -364,20 +376,33 @@ function initGame(s, pName) {
     }
   });
 
+  // Прыжок и управление
   addEventListener('keydown', (e) => {
-    if (e.code in keys) {
-      keys[e.code] = true;
-      if (e.code === 'Space') {
-        e.preventDefault();
-        if (!isDrinkingSent) { socket.emit('drinkStart'); isDrinkingSent = true; }
+    if (e.code in keys) keys[e.code] = true;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (isGrounded) {
+        velocityY = jumpForce;
+        isGrounded = false;
       }
     }
   });
 
   addEventListener('keyup', (e) => {
     if (e.code in keys) keys[e.code] = false;
-    if (e.code === 'Space') {
-      if (isDrinkingSent) { socket.emit('drinkStop'); isDrinkingSent = false; }
+  });
+
+  // Питье на ЛКМ (Mouse Left)
+  renderer.domElement.addEventListener('mousedown', (e) => {
+    if (e.button === 0 && !isDrinkingSent) {
+      socket.emit('drinkStart');
+      isDrinkingSent = true;
+    }
+  });
+  renderer.domElement.addEventListener('mouseup', (e) => {
+    if (e.button === 0 && isDrinkingSent) {
+      socket.emit('drinkStop');
+      isDrinkingSent = false;
     }
   });
 
@@ -494,6 +519,7 @@ function initGame(s, pName) {
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); 
     renderer.setSize(innerWidth, innerHeight);
+    composer.setSize(innerWidth, innerHeight);
   });
 }
 
@@ -700,6 +726,18 @@ function animate() {
   }
 
   if (myPlayer) {
+    // ПРЫЖОК И ГРАВИТАЦИЯ
+    if (!isGrounded) {
+      velocityY += gravity * dt;
+      myPlayer.position.y += velocityY * dt;
+      // Проверка приземления (1.25 - это базовая высота, т.к. рост 2.5)
+      if (myPlayer.position.y <= 1.25) {
+        myPlayer.position.y = 1.25;
+        velocityY = 0;
+        isGrounded = true;
+      }
+    }
+
     const speed = 12 * (1 + state.upgrades.speed * 0.15) * dt;
     forward.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
     right.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
@@ -716,10 +754,18 @@ function animate() {
     myPlayer.position.x = Math.max(-95, Math.min(95, myPlayer.position.x));
     myPlayer.position.z = Math.max(-95, Math.min(95, myPlayer.position.z));
 
-    if (moved) {
-      socket.emit('move', { x: myPlayer.position.x, y: myPlayer.position.y - 1.25, z: myPlayer.position.z, rotY: yaw, moving: true });
+    if (moved || !isGrounded) {
+      socket.emit('move', { 
+        x: myPlayer.position.x, 
+        y: myPlayer.position.y - 1.25, // Отправляем Y относительно земли
+        z: myPlayer.position.z, 
+        rotY: yaw, 
+        moving: moved 
+      });
     } else {
-      socket.emit('move', { x: myPlayer.position.x, y: myPlayer.position.y - 1.25, z: myPlayer.position.z, rotY: yaw, moving: false });
+      socket.emit('move', { 
+        x: myPlayer.position.x, y: myPlayer.position.y - 1.25, z: myPlayer.position.z, rotY: yaw, moving: false 
+      });
     }
 
     camera.position.copy(myPlayer.position); camera.rotation.set(pitch, yaw, 0);      
@@ -731,6 +777,6 @@ function animate() {
     }
   }
   
-  // Обычный рендер (без пост-обработки для четких цветов)
-  renderer.render(scene, camera);
+  // Рендерим через composer (возвращаем мягкий Bloom)
+  composer.render();
 }
