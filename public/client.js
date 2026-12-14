@@ -110,9 +110,10 @@ function createLake() {
   world.add(lakeDepth);
 }
 
-// --- Зона сдачи ---
+// --- Зона сдачи с УНИТАЗОМ ---
 let dumpZoneData = { x: 0, z: -85, radius: 18 }; 
 let dumpZoneRing = null;
+let toiletWater = null; // Чтобы анимировать воду в унитазе
 
 function createDumpZone() {
   const shore = new THREE.Mesh(
@@ -131,6 +132,56 @@ function createDumpZone() {
   dumpZoneRing.position.set(dumpZoneData.x, 0.08, dumpZoneData.z);
   world.add(dumpZoneRing);
 
+  // --- СОЗДАЕМ УНИТАЗ ---
+  const toiletGroup = new THREE.Group();
+  const toiletMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0.1 });
+  
+  // Основание (ножка)
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.8, 1.5, 16), toiletMat);
+  base.position.y = 0.75;
+  base.castShadow = true;
+  toiletGroup.add(base);
+
+  // Чаша (расширяется кверху)
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 1.2, 2, 16), toiletMat);
+  bowl.position.y = 2.5;
+  bowl.castShadow = true;
+  toiletGroup.add(bowl);
+
+  // Сиденье (кольцо)
+  const seat = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.3, 16, 32), toiletMat);
+  seat.rotation.x = Math.PI / 2;
+  seat.position.y = 3.6;
+  seat.castShadow = true;
+  toiletGroup.add(seat);
+
+  // Бачок (сзади)
+  const tank = new THREE.Mesh(new THREE.BoxGeometry(4, 3.5, 1.8), toiletMat);
+  tank.position.set(0, 3.5, -2.2);
+  tank.castShadow = true;
+  toiletGroup.add(tank);
+
+  // Кнопка смыва
+  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.2, 8), new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.8, roughness: 0.2 }));
+  button.position.set(0, 5.3, -2.2);
+  button.rotation.x = Math.PI / 2;
+  toiletGroup.add(button);
+
+  // Вода в унитазе (синий диск)
+  toiletWater = new THREE.Mesh(
+    new THREE.CircleGeometry(1.8, 16),
+    new THREE.MeshStandardMaterial({ color: 0x33bbff, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+  );
+  toiletWater.rotation.x = -Math.PI / 2;
+  toiletWater.position.y = 3.3;
+  toiletGroup.add(toiletWater);
+
+  // Ставим унитаз на берег
+  toiletGroup.position.set(dumpZoneData.x, 0, dumpZoneData.z);
+  world.add(toiletGroup);
+  // ------------------------
+
+  // Текст над унитазом
   const c = document.createElement('canvas');
   c.width = 512; c.height = 128;
   const g = c.getContext('2d');
@@ -142,7 +193,7 @@ function createDumpZone() {
   const tex = new THREE.CanvasTexture(c);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
   sprite.scale.set(16, 4, 1);
-  sprite.position.set(dumpZoneData.x, 6, dumpZoneData.z);
+  sprite.position.set(dumpZoneData.x, 8, dumpZoneData.z);
   world.add(sprite);
 }
 
@@ -365,8 +416,7 @@ const state = {
 const myBucket = { fill: 0, capacity: 300, pumpSpeed: 50, dumping: false };
 
 const keys = { KeyW: false, KeyA: false, KeyS: false, KeyD: false, Space: false };
-let lastDrinkSent = 0; // Больше не нужно, но оставим для совместимости
-let isDrinkingSent = false; // Флаг для отправки на сервер
+let isDrinkingSent = false; 
 let yaw = 0;   
 let pitch = 0; 
 const PI_2 = Math.PI / 2;
@@ -615,7 +665,7 @@ function updateBucketUI() {
   if (statusEl) {
     statusEl.className = '';
     if (myBucket.dumping) {
-      statusEl.textContent = '💧 СБРОС...';
+      statusEl.textContent = '🚽 СЛИВ...';
       statusEl.classList.add('dumping');
     } else if (myBucket.fill >= myBucket.capacity - 1) {
       const bossHint = bossData ? ' к красной зоне у ПРОБКИ' : ' на берег к зеленой зоне';
@@ -693,6 +743,11 @@ function animate() {
     dumpZoneRing.scale.set(s, s, s);
   }
 
+  // Анимация воды в унитазе (легкое покачивание)
+  if (toiletWater) {
+    toiletWater.position.y = 3.3 + Math.sin(t * 4) * 0.05;
+  }
+
   if (bossGroup) {
     bossGroup.rotation.y = t * 0.4;
     if (bossGroup.userData.shaking) {
@@ -736,8 +791,6 @@ function animate() {
 
     camera.position.copy(myPlayer.position); 
     camera.rotation.set(pitch, yaw, 0);      
-
-    // Убираем старую логику отправки drink, теперь работают события drinkStart/drinkStop
 
     const magnetRadius = 3 + state.upgrades.magnet; 
     for (const [id, mesh] of treasureMeshes) {
