@@ -29,7 +29,7 @@ scene.add(dirLight);
 const world = new THREE.Group();
 scene.add(world);
 
-// 1. Дно озера
+// 1. Дно озера (Песок)
 const sand = new THREE.Mesh(
   new THREE.PlaneGeometry(200, 200),
   new THREE.MeshStandardMaterial({ color: 0x8a7a6a }) 
@@ -38,7 +38,7 @@ sand.rotation.x = -Math.PI / 2;
 sand.receiveShadow = true;
 world.add(sand);
 
-// 2. Лес
+// 2. Лес по краям
 const trunkGeo = new THREE.CylinderGeometry(0.8, 1.2, 4, 8);
 const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2a20 });
 const leavesGeo = new THREE.ConeGeometry(3.5, 7, 8);
@@ -72,22 +72,33 @@ for (let i = 0; i < 40; i++) {
   createTree(Math.cos(angle) * dist, Math.sin(angle) * dist);
 }
 
-// 3. Вода
+// 3. КРУГЛАЯ ВОДА
+// Создаем круглую геометрию (радиус 95, 64 сегмента для плавности)
 const lakeWater = new THREE.Mesh(
-  new THREE.PlaneGeometry(190, 190),
-  new THREE.MeshPhongMaterial({ 
-    color: 0x0088ff,       
+  new THREE.CircleGeometry(95, 64),
+  new THREE.MeshStandardMaterial({ 
+    color: 0x0077be,       // Красивый глубокий синий цвет
     transparent: true, 
-    opacity: 0.65,         
-    shininess: 100,
+    opacity: 0.75,         // Плотность воды
+    roughness: 0.1,        // Гладкая поверхность
+    metalness: 0.3,        // Легкий блеск
     side: THREE.DoubleSide 
   })
 );
 lakeWater.rotation.x = -Math.PI / 2;
-lakeWater.position.set(0, 10, 0);
+lakeWater.position.set(0, 10, 0); // Центр карты
 world.add(lakeWater);
 
-// --- Зона сдачи ---
+// Добавляем темное дно под водой для эффекта глубины
+const lakeDepth = new THREE.Mesh(
+  new THREE.CircleGeometry(90, 64),
+  new THREE.MeshBasicMaterial({ color: 0x001a33 })
+);
+lakeDepth.rotation.x = -Math.PI / 2;
+lakeDepth.position.set(0, 0.5, 0); // Чуть выше песка
+world.add(lakeDepth);
+
+// --- Зона сдачи (Песчаный берег) ---
 let dumpZoneData = { x: 0, z: -80, radius: 18 }; 
 let dumpZoneRing = null;
 
@@ -306,8 +317,11 @@ function playVictoryAnimation() {
     const t = (performance.now() - start) / 1000;
     const wp = Math.min(1, t / 2.5);
     const ease = 1 - Math.pow(1 - wp, 3);
+    
+    // Вода исчезает
     lakeWater.position.y = 10 - ease * 15;
-    lakeWater.material.opacity = 0.65 * (1 - wp);
+    lakeWater.material.opacity = 0.75 * (1 - wp);
+    lakeDepth.material.opacity = 1 - wp;
 
     const sp = Math.min(1, t / 2.5);
     const sEase = 1 - Math.pow(1 - sp, 2);
@@ -549,6 +563,7 @@ function syncTreasures(list) {
 }
 
 function updateWaterLevel(level) {
+  // Опускаем уровень воды
   lakeWater.position.y = level * 10;
   const bar = document.getElementById('water-bar');
   if (bar) bar.style.width = `${level * 100}%`;
@@ -641,6 +656,11 @@ function animate() {
     dumpZoneRing.material.opacity = 0.4 + Math.sin(t * 3) * 0.2;
     const s = 1 + Math.sin(t * 2) * 0.05;
     dumpZoneRing.scale.set(s, s, s);
+  }
+
+  // Легкое покачивание воды (эффект волн)
+  if (lakeWater && lakeWater.position.y > 0.1) {
+    lakeWater.position.y += Math.sin(t * 2) * 0.005;
   }
 
   if (bossGroup) {
