@@ -4,7 +4,6 @@ const socket = io();
 
 // --- Сцена ---
 const scene = new THREE.Scene();
-// ДНЕВНОЕ НЕБО ВЕРНУЛОСЬ
 scene.background = new THREE.Color(0x87CEEB); 
 scene.fog = new THREE.Fog(0x87CEEB, 100, 250);
 
@@ -20,7 +19,6 @@ const crosshair = document.createElement('div');
 crosshair.style.cssText = 'position:fixed;top:50%;left:50%;width:8px;height:8px;background:rgba(255,255,255,0.8);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:100;box-shadow:0 0 4px black;';
 document.body.appendChild(crosshair);
 
-// Свет (яркий, дневной)
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
 scene.add(ambientLight);
 const dirLight = new THREE.DirectionalLight(0xfffaed, 1.2);
@@ -31,7 +29,7 @@ scene.add(dirLight);
 const world = new THREE.Group();
 scene.add(world);
 
-// 1. Дно озера (Песок)
+// 1. Дно озера
 const sand = new THREE.Mesh(
   new THREE.PlaneGeometry(200, 200),
   new THREE.MeshStandardMaterial({ color: 0xeeddcc }) 
@@ -40,7 +38,7 @@ sand.rotation.x = -Math.PI / 2;
 sand.receiveShadow = true;
 world.add(sand);
 
-// 2. Лес по краям
+// 2. Лес
 const trunkGeo = new THREE.CylinderGeometry(0.8, 1.2, 4, 8);
 const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033 });
 const leavesGeo = new THREE.ConeGeometry(3.5, 7, 8);
@@ -74,13 +72,12 @@ for (let i = 0; i < 40; i++) {
   createTree(Math.cos(angle) * dist, Math.sin(angle) * dist);
 }
 
-// 3. ВОДА (Лежит на земле)
+// 3. Вода
 let lakeRadius = 60;
 let lakeWater = null;
 let lakeDepth = null;
 
 function createLake() {
-  // Песчаный берег
   const beach = new THREE.Mesh(
     new THREE.RingGeometry(lakeRadius, lakeRadius + 20, 64),
     new THREE.MeshStandardMaterial({ color: 0xd4b886 })
@@ -89,7 +86,6 @@ function createLake() {
   beach.position.set(0, 0.02, 0);
   world.add(beach);
 
-  // Вода чуть-чуть над землей
   lakeWater = new THREE.Mesh(
     new THREE.CircleGeometry(lakeRadius, 64),
     new THREE.MeshStandardMaterial({ 
@@ -102,10 +98,9 @@ function createLake() {
     })
   );
   lakeWater.rotation.x = -Math.PI / 2;
-  lakeWater.position.set(0, 0.2, 0); // НА УРОВНЕ ЗЕМЛИ
+  lakeWater.position.set(0, 0.2, 0); 
   world.add(lakeWater);
 
-  // Темное дно для глубины
   lakeDepth = new THREE.Mesh(
     new THREE.CircleGeometry(lakeRadius - 2, 64),
     new THREE.MeshBasicMaterial({ color: 0x001a33 })
@@ -367,10 +362,11 @@ const state = {
   collected: 0,
 };
 
-const myBucket = { fill: 0, capacity: 300, pumpSpeed: 30, dumping: false };
+const myBucket = { fill: 0, capacity: 300, pumpSpeed: 50, dumping: false };
 
 const keys = { KeyW: false, KeyA: false, KeyS: false, KeyD: false, Space: false };
-let lastDrinkSent = 0;
+let lastDrinkSent = 0; // Больше не нужно, но оставим для совместимости
+let isDrinkingSent = false; // Флаг для отправки на сервер
 let yaw = 0;   
 let pitch = 0; 
 const PI_2 = Math.PI / 2;
@@ -390,11 +386,25 @@ document.addEventListener('mousemove', (e) => {
 addEventListener('keydown', (e) => {
   if (e.code in keys) {
     keys[e.code] = true;
-    if (e.code === 'Space') e.preventDefault();
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (!isDrinkingSent) {
+        socket.emit('drinkStart');
+        isDrinkingSent = true;
+      }
+    }
   }
 });
 addEventListener('keyup', (e) => {
-  if (e.code in keys) keys[e.code] = false;
+  if (e.code in keys) {
+    keys[e.code] = false;
+    if (e.code === 'Space') {
+      if (isDrinkingSent) {
+        socket.emit('drinkStop');
+        isDrinkingSent = false;
+      }
+    }
+  }
 });
 
 // --- Сеть ---
@@ -583,7 +593,6 @@ function syncTreasures(list) {
 }
 
 function updateWaterLevel(level) {
-  // Вода теперь не опускается, а уменьшается в размерах, показывая, что озеро сохнет
   if (lakeWater) {
     lakeWater.scale.set(level, level, 1);
     lakeWater.material.opacity = 0.8 * (level > 0.1 ? 1 : level * 10);
@@ -728,12 +737,7 @@ function animate() {
     camera.position.copy(myPlayer.position); 
     camera.rotation.set(pitch, yaw, 0);      
 
-    const canDrink = myBucket.fill < myBucket.capacity - 0.5 && !myBucket.dumping;
-
-    if (keys.Space && canDrink && now - lastDrinkSent > 50) {
-      socket.emit('drink');
-      lastDrinkSent = now;
-    }
+    // Убираем старую логику отправки drink, теперь работают события drinkStart/drinkStop
 
     const magnetRadius = 3 + state.upgrades.magnet; 
     for (const [id, mesh] of treasureMeshes) {
