@@ -241,5 +241,15 @@
     </script>
     <script src="/socket.io/socket.io.js"></script>
     <script type="module" src="/client.js"></script>
+
+    <!-- Скрипт, который прячет окно входа и запускает игру -->
+    <script>
+        document.getElementById('start-btn').addEventListener('click', function() {
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('game-ui').style.display = 'block';
+            // Отправляем сигнал в client.js, что можно начинать
+            window.dispatchEvent(new Event('startGame'));
+        });
+    </script>
 </body>
 </html>
