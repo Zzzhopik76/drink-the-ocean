@@ -5,7 +5,30 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Drink the Lake</title>
     <style>
-        body { margin: 0; overflow: hidden; font-family: Arial, sans-serif; }
+        body { margin: 0; overflow: hidden; font-family: Arial, sans-serif; background: #000; }
+        
+        /* Экран входа */
+        #login-screen {
+            position: fixed; inset: 0; background: rgba(10, 20, 40, 0.95);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 1000; color: white;
+        }
+        #login-screen h1 { font-size: 48px; color: #87CEEB; margin-bottom: 10px; }
+        #login-screen p { opacity: 0.7; margin-bottom: 30px; }
+        #login-screen input {
+            padding: 15px 20px; font-size: 20px; border-radius: 10px;
+            border: 2px solid #4a90e2; background: rgba(255,255,255,0.1);
+            color: white; text-align: center; outline: none; margin-bottom: 20px;
+        }
+        #login-screen button {
+            padding: 15px 50px; font-size: 22px; border-radius: 10px;
+            background: #4a90e2; color: white; border: none; cursor: pointer;
+            transition: background 0.2s, transform 0.1s;
+        }
+        #login-screen button:hover { background: #357abd; transform: scale(1.05); }
+
+        /* Игровой интерфейс (скрыт до входа) */
+        #game-ui { display: none; }
         #ui {
             position: absolute; top: 20px; left: 20px;
             color: white; text-shadow: 1px 1px 3px black;
@@ -21,9 +44,7 @@
             border-radius: 8px; transition: width 0.3s;
         }
         #bucket-ui { margin-top: 14px; }
-        #bucket-header {
-            font-size: 13px; margin-bottom: 4px;
-        }
+        #bucket-header { font-size: 13px; margin-bottom: 4px; }
         #bucket-bar-container {
             width: 240px; height: 26px; background: rgba(0,0,0,0.55);
             border: 2px solid #00ccff; border-radius: 8px;
@@ -47,9 +68,7 @@
             display: block; background: rgba(0,200,120,0.85);
             animation: pulse 0.8s infinite alternate;
         }
-        #bucket-status.full {
-            display: block; background: rgba(255,120,40,0.9);
-        }
+        #bucket-status.full { display: block; background: rgba(255,120,40,0.9); }
         @keyframes pulse { from { opacity: .75; } to { opacity: 1; } }
 
         #stats { font-size: 16px; margin-top: 12px; line-height: 1.6; }
@@ -155,50 +174,62 @@
     </style>
 </head>
 <body>
-    <div id="ui">
-        <h1 style="margin:0">Drink the Lake</h1>
-        <div style="margin-top:8px; font-size:13px; opacity:.85">Уровень воды:</div>
-        <div id="water-bar-container"><div id="water-bar"></div></div>
 
-        <div id="bucket-ui">
-            <div id="bucket-header">
-                <span>Бак насоса</span>
+    <!-- Экран входа -->
+    <div id="login-screen">
+        <h1>Drink the Lake</h1>
+        <p>Кооперативная игра на двоих</p>
+        <input type="text" id="nickname-input" placeholder="Введите ваш ник" maxlength="12" autocomplete="off">
+        <button id="start-btn">Играть</button>
+    </div>
+
+    <!-- Игра -->
+    <div id="game-ui">
+        <div id="ui">
+            <h1 style="margin:0">Drink the Lake</h1>
+            <div style="margin-top:8px; font-size:13px; opacity:.85">Уровень воды:</div>
+            <div id="water-bar-container"><div id="water-bar"></div></div>
+
+            <div id="bucket-ui">
+                <div id="bucket-header">
+                    <span>Бак насоса</span>
+                </div>
+                <div id="bucket-bar-container">
+                    <div id="bucket-bar"></div>
+                    <div id="bucket-text">0 / 300 л</div>
+                </div>
+                <div id="bucket-status"></div>
             </div>
-            <div id="bucket-bar-container">
-                <div id="bucket-bar"></div>
-                <div id="bucket-text">0 / 300 л</div>
+
+            <div id="stats">
+                <div>Монеты: <b id="coins">0</b></div>
+                <div>Сокровищ: <b id="score">0</b></div>
             </div>
-            <div id="bucket-status"></div>
         </div>
 
-        <div id="stats">
-            <div>Монеты: <b id="coins">0</b></div>
-            <div>Сокровищ: <b id="score">0</b></div>
+        <div id="boss-ui">
+            <div class="boss-title">🪠 ПРОБКА 🪠</div>
+            <div class="locks-row" id="locks-row"></div>
+            <div id="boss-hint">Сбрасывай воду в красной зоне у пробки</div>
         </div>
-    </div>
 
-    <div id="boss-ui">
-        <div class="boss-title">🪠 ПРОБКА 🪠</div>
-        <div class="locks-row" id="locks-row"></div>
-        <div id="boss-hint">Сбрасывай воду в красной зоне у пробки</div>
-    </div>
+        <div id="boss-warning">!</div>
 
-    <div id="boss-warning">!</div>
+        <div id="shop">
+            <h2>🛒 Магазин</h2>
+            <div class="coins">💰 <span id="shop-coins">0</span></div>
+            <div id="upgrade-list"></div>
+            <div id="shop-hint">Улучшения действуют на обоих</div>
+        </div>
 
-    <div id="shop">
-        <h2>🛒 Магазин</h2>
-        <div class="coins">💰 <span id="shop-coins">0</span></div>
-        <div id="upgrade-list"></div>
-        <div id="shop-hint">Улучшения действуют на обоих</div>
-    </div>
+        <div id="controls">WASD — бег · Space — пить · Сброс на берегу</div>
+        <div id="toast"></div>
 
-    <div id="controls">WASD — бег · Space — пить · Сброс автоматический на берегу</div>
-    <div id="toast"></div>
-
-    <div id="win-overlay">
-        <h1>ПОБЕДА!</h1>
-        <p>Озеро осушено. Пробка сорвана. Вы справились!</p>
-        <button onclick="location.reload()">Играть снова</button>
+        <div id="win-overlay">
+            <h1>ПОБЕДА!</h1>
+            <p>Озеро осушено. Пробка сорвана. Вы справились!</p>
+            <button onclick="location.reload()">Играть снова</button>
+        </div>
     </div>
 
     <script type="importmap">
