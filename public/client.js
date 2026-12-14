@@ -140,13 +140,13 @@ const PI_2 = Math.PI / 2;
 let socket = null, playerName = '';
 let clock = new THREE.Clock();
 
-// БАННИХОП И ФИЗИКА
+// БАННИХОП (БЕЗ ОГРАНИЧЕНИЯ СКОРОСТИ)
 let velocityY = 0;
 let isGrounded = true;
 const jumpForce = 12;
 const gravity = -35;
 let isHoldingSpace = false;
-let bhopSpeed = 12; // Базовая скорость
+let bhopSpeed = 12; // Начальная скорость
 
 function initGame(s, pName) {
   socket = s; playerName = pName;
@@ -297,28 +297,29 @@ function initGame(s, pName) {
   }
   world.add(instancedGrass);
 
+  // ПЕРЕКРЫТИЕ ДЛЯ БЕРЕГА (Убрали пересечение слоев)
   const beach = new THREE.Mesh(
-    new THREE.RingGeometry(65, 90, 64),
+    new THREE.RingGeometry(63, 90, 64), // Начинаем с 63, чтобы вода перекрывала край
     new THREE.MeshStandardMaterial({ map: sandTex, color: 0xffeebb, roughness: 0.9 })
   );
   beach.rotation.x = -Math.PI / 2; beach.position.set(0, 0.02, 0); beach.receiveShadow = true; world.add(beach);
 
-  // Глубина
+  // ГЛУБИНА ОЗЕРА (Сильно глубже к центру)
   lakeDepth = new THREE.Mesh(
-    new THREE.ConeGeometry(63, 25, 64),
-    new THREE.MeshStandardMaterial({ color: 0x001a33, roughness: 1 })
+    new THREE.ConeGeometry(64, 40, 64), // Конус высотой 40 метров
+    new THREE.MeshStandardMaterial({ color: 0x001122, roughness: 1 })
   );
   lakeDepth.rotation.x = Math.PI; 
-  lakeDepth.position.set(0, -12.5, 0); 
+  lakeDepth.position.set(0, -20, 0); 
   world.add(lakeDepth);
 
-  // КРУГЛАЯ ВОДА (исправлен баг с квадратными углами)
-  const waterGeo = new THREE.CircleGeometry(65, 64); 
+  // ВОДА
+  const waterGeo = new THREE.CircleGeometry(64.5, 64); 
   waterGeo.rotateX(-Math.PI / 2);
   lakeWater = new THREE.Mesh(
     waterGeo,
     new THREE.MeshPhysicalMaterial({ 
-      color: 0x0077be, transparent: true, opacity: 0.85, roughness: 0.05, metalness: 0.2,
+      color: 0x0077be, transparent: true, opacity: 0.8, roughness: 0.05, metalness: 0.2,
       clearcoat: 1.0, clearcoatRoughness: 0.1, bumpMap: waterBump, bumpScale: 0.05, side: THREE.DoubleSide 
     })
   );
@@ -567,7 +568,7 @@ function syncTreasures(list) {
 function updateWaterLevel(level) {
   if (lakeWater) { 
     lakeWater.scale.set(level, 1, level); 
-    lakeWater.material.opacity = 0.85 * (level > 0.1 ? 1 : level * 10); 
+    lakeWater.material.opacity = 0.8 * (level > 0.1 ? 1 : level * 10); 
   }
   if (lakeDepth) {
     lakeDepth.scale.set(level, 1, level);
@@ -699,7 +700,7 @@ function playVictoryAnimation() {
   const start = performance.now();
   function animateVictory() {
     const t = (performance.now() - start) / 1000; const wp = Math.min(1, t / 2.5);
-    if (lakeWater) { lakeWater.material.opacity = 0.85 * (1 - wp); lakeWater.scale.set(1 - wp, 1, 1 - wp); }
+    if (lakeWater) { lakeWater.material.opacity = 0.8 * (1 - wp); lakeWater.scale.set(1 - wp, 1, 1 - wp); }
     if (lakeDepth) lakeDepth.material.opacity = 1 - wp;
     const sp = Math.min(1, t / 2.5); const sEase = 1 - Math.pow(1 - sp, 2);
     sun.position.y = -30 + sEase * 60; sun.position.x = -80 + sEase * 20;
@@ -724,7 +725,6 @@ function animate() {
     for (let i = 0; i < positions.length; i += 3) {
       const x = basePositions[i];
       const z = basePositions[i + 2];
-      // Мягкие волны для круглой воды
       const dist = Math.sqrt(x*x + z*z);
       positions[i + 1] = Math.sin(dist * 0.2 + t * 2) * 0.1;
     }
@@ -741,25 +741,23 @@ function animate() {
   }
 
   if (myPlayer) {
-    // ФИЗИКА ПРЫЖКА И БАННИХОПА
+    // ФИЗИКА ПРЫЖКА И БАННИХОПА (Без лимита!)
     if (!isGrounded) {
       velocityY += gravity * dt;
       myPlayer.position.y += velocityY * dt;
       
-      // Приземление
       if (myPlayer.position.y <= 1.25) {
         myPlayer.position.y = 1.25;
         velocityY = 0;
         isGrounded = true;
 
-        // Если зажали пробел — сразу прыгаем и ускоряемся
+        // Если зажали пробел — ускоряемся
         if (isHoldingSpace) {
           velocityY = jumpForce;
           isGrounded = false;
-          bhopSpeed *= 1.08; // Ускорение на 8% за прыжок
-          if (bhopSpeed > 35) bhopSpeed = 35; // Максимальный разгон
+          bhopSpeed *= 1.08; // Прибавка к скорости
         } else {
-          bhopSpeed = 12; // Сброс скорости, если просто идем
+          bhopSpeed = 12; // Сброс скорости, если не прыгаем
         }
       }
     } else {
