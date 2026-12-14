@@ -140,11 +140,13 @@ const PI_2 = Math.PI / 2;
 let socket = null, playerName = '';
 let clock = new THREE.Clock();
 
-// Физика прыжка
+// БАННИХОП И ФИЗИКА
 let velocityY = 0;
 let isGrounded = true;
 const jumpForce = 12;
 const gravity = -35;
+let isHoldingSpace = false;
+let bhopSpeed = 12; // Базовая скорость
 
 function initGame(s, pName) {
   socket = s; playerName = pName;
@@ -301,17 +303,17 @@ function initGame(s, pName) {
   );
   beach.rotation.x = -Math.PI / 2; beach.position.set(0, 0.02, 0); beach.receiveShadow = true; world.add(beach);
 
-  // ДОБАВЛЯЕМ ГЛУБИНУ (ВОРОНКУ)
+  // Глубина
   lakeDepth = new THREE.Mesh(
-    new THREE.ConeGeometry(63, 25, 64), // Конус глубиной 25 метров
+    new THREE.ConeGeometry(63, 25, 64),
     new THREE.MeshStandardMaterial({ color: 0x001a33, roughness: 1 })
   );
-  lakeDepth.rotation.x = Math.PI; // Переворачиваем вершиной вниз
+  lakeDepth.rotation.x = Math.PI; 
   lakeDepth.position.set(0, -12.5, 0); 
   world.add(lakeDepth);
 
-  // Вода (волны стали меньше)
-  const waterGeo = new THREE.PlaneGeometry(130, 130, 64, 64); 
+  // КРУГЛАЯ ВОДА (исправлен баг с квадратными углами)
+  const waterGeo = new THREE.CircleGeometry(65, 64); 
   waterGeo.rotateX(-Math.PI / 2);
   lakeWater = new THREE.Mesh(
     waterGeo,
@@ -374,11 +376,12 @@ function initGame(s, pName) {
     }
   });
 
-  // Прыжок и управление
+  // Прыжок (Баннихоп)
   addEventListener('keydown', (e) => {
     if (e.code in keys) keys[e.code] = true;
     if (e.code === 'Space') {
       e.preventDefault();
+      isHoldingSpace = true;
       if (isGrounded) {
         velocityY = jumpForce;
         isGrounded = false;
@@ -388,10 +391,10 @@ function initGame(s, pName) {
 
   addEventListener('keyup', (e) => {
     if (e.code in keys) keys[e.code] = false;
+    if (e.code === 'Space') isHoldingSpace = false;
   });
 
-  // === ИСПРАВЛЕНИЕ ЛКМ ===
-  // Вешаем на document, чтобы ловить клики в любом месте экрана
+  // Питье на ЛКМ
   document.addEventListener('mousedown', (e) => {
     if (e.button === 0 && document.pointerLockElement === document.body && !isDrinkingSent) {
       socket.emit('drinkStart');
@@ -406,14 +409,12 @@ function initGame(s, pName) {
     }
   });
 
-  // Если игрок отпустил мышку вне окна или нажал Esc, сбрасываем питье
   document.addEventListener('pointerlockchange', () => {
     if (!document.pointerLockElement && isDrinkingSent) {
       socket.emit('drinkStop');
       isDrinkingSent = false;
     }
   });
-  // ========================
 
   socket.on('init', (data) => {
     myId = data.myId;
@@ -723,8 +724,9 @@ function animate() {
     for (let i = 0; i < positions.length; i += 3) {
       const x = basePositions[i];
       const z = basePositions[i + 2];
-      // УМЕНЬШИЛИ ВОЛНЫ (было 0.5, стало 0.1)
-      positions[i + 1] = Math.sin(x * 0.2 + t * 2) * 0.1 + Math.cos(z * 0.2 + t * 1.5) * 0.1;
+      // Мягкие волны для круглой воды
+      const dist = Math.sqrt(x*x + z*z);
+      positions[i + 1] = Math.sin(dist * 0.2 + t * 2) * 0.1;
     }
     lakeWater.geometry.attributes.position.needsUpdate = true;
   }
@@ -739,17 +741,32 @@ function animate() {
   }
 
   if (myPlayer) {
+    // ФИЗИКА ПРЫЖКА И БАННИХОПА
     if (!isGrounded) {
       velocityY += gravity * dt;
       myPlayer.position.y += velocityY * dt;
+      
+      // Приземление
       if (myPlayer.position.y <= 1.25) {
         myPlayer.position.y = 1.25;
         velocityY = 0;
         isGrounded = true;
+
+        // Если зажали пробел — сразу прыгаем и ускоряемся
+        if (isHoldingSpace) {
+          velocityY = jumpForce;
+          isGrounded = false;
+          bhopSpeed *= 1.08; // Ускорение на 8% за прыжок
+          if (bhopSpeed > 35) bhopSpeed = 35; // Максимальный разгон
+        } else {
+          bhopSpeed = 12; // Сброс скорости, если просто идем
+        }
       }
+    } else {
+      bhopSpeed = 12; 
     }
 
-    const speed = 12 * (1 + state.upgrades.speed * 0.15) * dt;
+    const currentSpeed = bhopSpeed;
     forward.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
     right.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
 
@@ -759,7 +776,7 @@ function animate() {
 
     let moved = false;
     if (moveVec.lengthSq() > 0) {
-      moveVec.normalize(); myPlayer.position.x += moveVec.x * speed; myPlayer.position.z += moveVec.z * speed; moved = true;
+      moveVec.normalize(); myPlayer.position.x += moveVec.x * currentSpeed * dt; myPlayer.position.z += moveVec.z * currentSpeed * dt; moved = true;
     }
 
     myPlayer.position.x = Math.max(-95, Math.min(95, myPlayer.position.x));
