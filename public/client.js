@@ -163,12 +163,9 @@ function initGame(s, pName) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   document.body.appendChild(renderer.domElement);
 
-  // ВОЗВРАЩАЕМ МЯГКИЙ BLOOM
   const renderScene = new RenderPass(scene, camera);
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.35, 0.4, 0.85);
-  bloomPass.threshold = 0.8; // Свечение только для очень ярких объектов
-  bloomPass.strength = 0.35; // Слабая интенсивность
-  bloomPass.radius = 0.4;
+  bloomPass.threshold = 0.8; bloomPass.strength = 0.35; bloomPass.radius = 0.4;
   const outputPass = new OutputPass();
   
   composer = new EffectComposer(renderer);
@@ -257,9 +254,7 @@ function initGame(s, pName) {
       const angle = (i / count) * Math.PI * 2 + (Math.random() * 0.5);
       const r = radius + (Math.random() - 0.5) * 10;
       const x = Math.cos(angle) * r, z = Math.sin(angle) * r;
-      
-      // Коридор к унитазу
-      if (z < -60 && x > -25 && x < 25) continue; 
+      if (z < -60 && x > -25 && x < 25) continue; // Коридор
 
       const tree = new THREE.Group();
       const trunk = new THREE.Mesh(trunkGeo, trunkMat);
@@ -290,7 +285,6 @@ function initGame(s, pName) {
     const dist = 68 + Math.random() * 30; 
     const gx = Math.cos(angle) * dist;
     const gz = Math.sin(angle) * dist;
-    
     if (gz < -60 && gx > -25 && gx < 25) { i--; continue; }
 
     dummy.position.set(gx, 1, gz);
@@ -307,23 +301,27 @@ function initGame(s, pName) {
   );
   beach.rotation.x = -Math.PI / 2; beach.position.set(0, 0.02, 0); beach.receiveShadow = true; world.add(beach);
 
+  // ДОБАВЛЯЕМ ГЛУБИНУ (ВОРОНКУ)
+  lakeDepth = new THREE.Mesh(
+    new THREE.ConeGeometry(63, 25, 64), // Конус глубиной 25 метров
+    new THREE.MeshStandardMaterial({ color: 0x001a33, roughness: 1 })
+  );
+  lakeDepth.rotation.x = Math.PI; // Переворачиваем вершиной вниз
+  lakeDepth.position.set(0, -12.5, 0); 
+  world.add(lakeDepth);
+
+  // Вода (волны стали меньше)
   const waterGeo = new THREE.PlaneGeometry(130, 130, 64, 64); 
   waterGeo.rotateX(-Math.PI / 2);
   lakeWater = new THREE.Mesh(
     waterGeo,
     new THREE.MeshPhysicalMaterial({ 
-      color: 0x0077be, transparent: true, opacity: 0.8, roughness: 0.05, metalness: 0.2,
-      clearcoat: 1.0, clearcoatRoughness: 0.1, bumpMap: waterBump, bumpScale: 0.15, side: THREE.DoubleSide 
+      color: 0x0077be, transparent: true, opacity: 0.85, roughness: 0.05, metalness: 0.2,
+      clearcoat: 1.0, clearcoatRoughness: 0.1, bumpMap: waterBump, bumpScale: 0.05, side: THREE.DoubleSide 
     })
   );
   lakeWater.position.set(0, 0.3, 0); world.add(lakeWater);
   lakeWater.userData.basePositions = lakeWater.geometry.attributes.position.array.slice();
-
-  lakeDepth = new THREE.Mesh(
-    new THREE.CircleGeometry(63, 64),
-    new THREE.MeshBasicMaterial({ color: 0x001122 })
-  );
-  lakeDepth.rotation.x = -Math.PI / 2; lakeDepth.position.set(0, 0.1, 0); world.add(lakeDepth);
 
   const shore = new THREE.Mesh(
     new THREE.CircleGeometry(15, 32),
@@ -392,19 +390,30 @@ function initGame(s, pName) {
     if (e.code in keys) keys[e.code] = false;
   });
 
-  // Питье на ЛКМ (Mouse Left)
-  renderer.domElement.addEventListener('mousedown', (e) => {
-    if (e.button === 0 && !isDrinkingSent) {
+  // === ИСПРАВЛЕНИЕ ЛКМ ===
+  // Вешаем на document, чтобы ловить клики в любом месте экрана
+  document.addEventListener('mousedown', (e) => {
+    if (e.button === 0 && document.pointerLockElement === document.body && !isDrinkingSent) {
       socket.emit('drinkStart');
       isDrinkingSent = true;
     }
   });
-  renderer.domElement.addEventListener('mouseup', (e) => {
+
+  window.addEventListener('mouseup', (e) => {
     if (e.button === 0 && isDrinkingSent) {
       socket.emit('drinkStop');
       isDrinkingSent = false;
     }
   });
+
+  // Если игрок отпустил мышку вне окна или нажал Esc, сбрасываем питье
+  document.addEventListener('pointerlockchange', () => {
+    if (!document.pointerLockElement && isDrinkingSent) {
+      socket.emit('drinkStop');
+      isDrinkingSent = false;
+    }
+  });
+  // ========================
 
   socket.on('init', (data) => {
     myId = data.myId;
@@ -557,7 +566,10 @@ function syncTreasures(list) {
 function updateWaterLevel(level) {
   if (lakeWater) { 
     lakeWater.scale.set(level, 1, level); 
-    lakeWater.material.opacity = 0.8 * (level > 0.1 ? 1 : level * 10); 
+    lakeWater.material.opacity = 0.85 * (level > 0.1 ? 1 : level * 10); 
+  }
+  if (lakeDepth) {
+    lakeDepth.scale.set(level, 1, level);
   }
   document.getElementById('water-bar').style.width = `${level * 100}%`;
 }
@@ -686,7 +698,7 @@ function playVictoryAnimation() {
   const start = performance.now();
   function animateVictory() {
     const t = (performance.now() - start) / 1000; const wp = Math.min(1, t / 2.5);
-    if (lakeWater) { lakeWater.material.opacity = 0.8 * (1 - wp); lakeWater.scale.set(1 - wp, 1, 1 - wp); }
+    if (lakeWater) { lakeWater.material.opacity = 0.85 * (1 - wp); lakeWater.scale.set(1 - wp, 1, 1 - wp); }
     if (lakeDepth) lakeDepth.material.opacity = 1 - wp;
     const sp = Math.min(1, t / 2.5); const sEase = 1 - Math.pow(1 - sp, 2);
     sun.position.y = -30 + sEase * 60; sun.position.x = -80 + sEase * 20;
@@ -711,7 +723,8 @@ function animate() {
     for (let i = 0; i < positions.length; i += 3) {
       const x = basePositions[i];
       const z = basePositions[i + 2];
-      positions[i + 1] = Math.sin(x * 0.2 + t * 2) * 0.5 + Math.cos(z * 0.2 + t * 1.5) * 0.5;
+      // УМЕНЬШИЛИ ВОЛНЫ (было 0.5, стало 0.1)
+      positions[i + 1] = Math.sin(x * 0.2 + t * 2) * 0.1 + Math.cos(z * 0.2 + t * 1.5) * 0.1;
     }
     lakeWater.geometry.attributes.position.needsUpdate = true;
   }
@@ -726,11 +739,9 @@ function animate() {
   }
 
   if (myPlayer) {
-    // ПРЫЖОК И ГРАВИТАЦИЯ
     if (!isGrounded) {
       velocityY += gravity * dt;
       myPlayer.position.y += velocityY * dt;
-      // Проверка приземления (1.25 - это базовая высота, т.к. рост 2.5)
       if (myPlayer.position.y <= 1.25) {
         myPlayer.position.y = 1.25;
         velocityY = 0;
@@ -755,17 +766,9 @@ function animate() {
     myPlayer.position.z = Math.max(-95, Math.min(95, myPlayer.position.z));
 
     if (moved || !isGrounded) {
-      socket.emit('move', { 
-        x: myPlayer.position.x, 
-        y: myPlayer.position.y - 1.25, // Отправляем Y относительно земли
-        z: myPlayer.position.z, 
-        rotY: yaw, 
-        moving: moved 
-      });
+      socket.emit('move', { x: myPlayer.position.x, y: myPlayer.position.y - 1.25, z: myPlayer.position.z, rotY: yaw, moving: moved });
     } else {
-      socket.emit('move', { 
-        x: myPlayer.position.x, y: myPlayer.position.y - 1.25, z: myPlayer.position.z, rotY: yaw, moving: false 
-      });
+      socket.emit('move', { x: myPlayer.position.x, y: myPlayer.position.y - 1.25, z: myPlayer.position.z, rotY: yaw, moving: false });
     }
 
     camera.position.copy(myPlayer.position); camera.rotation.set(pitch, yaw, 0);      
@@ -777,6 +780,5 @@ function animate() {
     }
   }
   
-  // Рендерим через composer (возвращаем мягкий Bloom)
   composer.render();
 }
