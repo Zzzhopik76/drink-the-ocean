@@ -26,7 +26,7 @@ function createSandTexture() {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(20, 20);
-  tex.anisotropy = 16; // Высокая четкость под углом
+  tex.anisotropy = 16; 
   return tex;
 }
 
@@ -46,11 +46,10 @@ function createBarkTexture() {
 }
 
 function createWaterNormalMap() {
-  // Продвинутая текстура для воды (создает блики и волны)
   const canvas = document.createElement('canvas');
   canvas.width = 256; canvas.height = 256;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#8080ff'; // Базовый цвет нормали (плоскость)
+  ctx.fillStyle = '#8080ff'; 
   ctx.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 400; i++) {
     const x = Math.random() * 256, y = Math.random() * 256, r = 15 + Math.random() * 40;
@@ -151,7 +150,7 @@ function initGame(s, pName) {
 
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x87CEEB); 
-  scene.fog = new THREE.FogExp2(0x87CEEB, 0.003); // Более реалистичный туман
+  scene.fog = new THREE.FogExp2(0x87CEEB, 0.003); 
 
   camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 2000);
   camera.rotation.order = 'YXZ'; 
@@ -161,11 +160,10 @@ function initGame(s, pName) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); 
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; // КИНЕМАТОГРАФИЧНЫЙ ЦВЕТ
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; 
   renderer.toneMappingExposure = 1.0;
   document.body.appendChild(renderer.domElement);
 
-  // Продвинутая пост-обработка (Bloom + Сглаживание)
   const renderScene = new RenderPass(scene, camera);
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 0.85);
   bloomPass.threshold = 0.9; bloomPass.strength = 0.3; bloomPass.radius = 0.5;
@@ -180,14 +178,13 @@ function initGame(s, pName) {
   crosshair.style.cssText = 'position:fixed;top:50%;left:50%;width:6px;height:6px;background:rgba(255,255,255,0.9);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:100;box-shadow:0 0 5px black;';
   document.body.appendChild(crosshair);
 
-  // СВЕТ (Солнце, небо, земля)
-  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3d5a45, 0.6); // Зеленоватый отраженный свет
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3d5a45, 0.6); 
   scene.add(hemiLight);
   
-  const dirLight = new THREE.DirectionalLight(0xfff5e6, 2.5); // Теплый солнечный свет
+  const dirLight = new THREE.DirectionalLight(0xfff5e6, 2.5); 
   dirLight.position.set(100, 150, 50);
   dirLight.castShadow = true;
-  dirLight.shadow.mapSize.width = 4096; // ОЧЕНЬ ЧЕТКИЕ ТЕНИ
+  dirLight.shadow.mapSize.width = 4096; 
   dirLight.shadow.mapSize.height = 4096;
   dirLight.shadow.camera.left = -120; dirLight.shadow.camera.right = 120;
   dirLight.shadow.camera.top = 120; dirLight.shadow.camera.bottom = -120;
@@ -202,7 +199,6 @@ function initGame(s, pName) {
   barkTex = createBarkTexture();
   waterNormal = createWaterNormalMap();
 
-  // НЕБО (Градиентный шейдер)
   const skyGeo = new THREE.SphereGeometry(800, 32, 15);
   const skyMat = new THREE.ShaderMaterial({
     uniforms: {
@@ -218,14 +214,12 @@ function initGame(s, pName) {
   skyMesh = new THREE.Mesh(skyGeo, skyMat);
   scene.add(skyMesh);
 
-  // СОЛНЦЕ (Со свечением)
   const sunGeo = new THREE.SphereGeometry(20, 32, 32);
   const sunMat = new THREE.MeshBasicMaterial({ color: 0xffffcc });
   const sunMesh = new THREE.Mesh(sunGeo, sunMat);
   sunMesh.position.set(300, 250, -300);
   scene.add(sunMesh);
 
-  // ОБЛАКА (Медленно плывущие)
   const cloudCanvas = document.createElement('canvas');
   cloudCanvas.width = 256; cloudCanvas.height = 256;
   const cCtx = cloudCanvas.getContext('2d');
@@ -247,7 +241,6 @@ function initGame(s, pName) {
     clouds.push(cloudPlane);
   }
 
-  // ДАЛЬНИЕ ГОРЫ (Создают атмосферу)
   const mountainMat = new THREE.MeshStandardMaterial({ color: 0x2a4a3a, roughness: 1, flatShading: true });
   for(let i=0; i<24; i++) {
     const angle = (i/24) * Math.PI * 2;
@@ -259,8 +252,7 @@ function initGame(s, pName) {
     world.add(mountain);
   }
 
-  // ЗЕМЛЯ ВОКРУГ ОЗЕРА (С нормал-мапой для рельефа)
-  const groundBump = createSandTexture(); // Используем как bumpMap
+  const groundBump = createSandTexture(); 
   const outerGround = new THREE.Mesh(
     new THREE.RingGeometry(64.9, 400, 64),
     new THREE.MeshStandardMaterial({ 
@@ -270,7 +262,6 @@ function initGame(s, pName) {
   );
   outerGround.rotation.x = -Math.PI / 2; outerGround.position.y = 0; outerGround.receiveShadow = true; world.add(outerGround);
 
-  // ЛЕС (Оптимизированный)
   const trunkGeo = new THREE.CylinderGeometry(0.5, 1.0, 6, 8);
   const trunkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.9 });
   const leavesMat1 = new THREE.MeshStandardMaterial({ color: 0x1a4d2e, roughness: 0.8, flatShading: true });
@@ -284,7 +275,7 @@ function initGame(s, pName) {
       const angle = (i / count) * Math.PI * 2 + (Math.random() * 0.5);
       const r = radius + (Math.random() - 0.5) * 10;
       const x = Math.cos(angle) * r, z = Math.sin(angle) * r;
-      if (z < -60 && x > -25 && x < 25) continue; // Коридор
+      if (z < -60 && x > -25 && x < 25) continue;
 
       const tree = new THREE.Group();
       const trunk = new THREE.Mesh(trunkGeo, trunkMat);
@@ -303,7 +294,6 @@ function initGame(s, pName) {
     }
   }
 
-  // ЧАША ОЗЕРА
   const lakeBedGeo = new THREE.RingGeometry(0.01, 65, 64, 32);
   lakeBedGeo.rotateX(-Math.PI / 2);
   const pos = lakeBedGeo.attributes.position;
@@ -321,35 +311,25 @@ function initGame(s, pName) {
   lakeDepth.position.set(0, 0, 0);
   world.add(lakeDepth);
 
-  // ВОДА (Продвинутая)
-  const waterGeo = new THREE.CircleGeometry(65, 128); // Больше сегментов для плавности
+  const waterGeo = new THREE.CircleGeometry(65, 128); 
   waterGeo.rotateX(-Math.PI / 2);
   lakeWater = new THREE.Mesh(
     waterGeo,
     new THREE.MeshPhysicalMaterial({ 
-      color: 0x0077be, 
-      transparent: true, 
-      opacity: 0.6, 
-      roughness: 0.05, 
-      metalness: 0.1,
-      clearcoat: 1.0, 
-      clearcoatRoughness: 0.1, 
-      normalMap: waterNormal, 
-      normalScale: new THREE.Vector2(0.8, 0.8),
-      side: THREE.DoubleSide 
+      color: 0x0077be, transparent: true, opacity: 0.6, roughness: 0.05, metalness: 0.1,
+      clearcoat: 1.0, clearcoatRoughness: 0.1, normalMap: waterNormal, 
+      normalScale: new THREE.Vector2(0.8, 0.8), side: THREE.DoubleSide 
     })
   );
   lakeWater.position.set(0, 0.2, 0); world.add(lakeWater);
   lakeWater.userData.basePositions = lakeWater.geometry.attributes.position.array.slice();
 
-  // ПЕНА НА БЕРЕГУ
   const foamRing = new THREE.Mesh(
     new THREE.RingGeometry(63, 65, 64),
     new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, side: THREE.DoubleSide })
   );
   foamRing.rotation.x = -Math.PI / 2; foamRing.position.y = 0.22; world.add(foamRing);
 
-  // ... (Остальной код инициализации зоны сброса, унитаза и сетевой части остается без изменений, как в предыдущем сообщении)
   const shore = new THREE.Mesh(
     new THREE.CircleGeometry(15, 32),
     new THREE.MeshStandardMaterial({ color: 0xeeddcc, map: sandTex })
@@ -439,7 +419,6 @@ function initGame(s, pName) {
     }
   });
 
-  // СЕТЕВЫЕ СОБЫТИЯ (остаются как были)
   socket.on('init', (data) => {
     myId = data.myId;
     state.coins = data.coins; state.upgrades = data.upgrades; state.upgradeDefs = data.upgradeDefs;
@@ -529,7 +508,7 @@ function initGame(s, pName) {
   addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 }
 
-// Вспомогательные функции (без изменений)
+// Вспомогательные функции
 function applyBucketState(d) { myBucket.fill = d.bucketFill; myBucket.capacity = d.bucketCapacity; myBucket.pumpSpeed = d.pumpSpeed; myBucket.dumping = d.dumping; updateBucketUI(); }
 function addPlayerMesh(id, data) {
   const m = createRobloxModel(data.color);
@@ -538,32 +517,80 @@ function addPlayerMesh(id, data) {
   if (data.name) m.add(createNameTag(data.name));
   world.add(m); playerMeshes.set(id, m);
 }
+
+// ИСПРАВЛЕНИЕ: Сокровища теперь на дне
 function addTreasureMesh(t) {
   const m = new THREE.Mesh(treasureGeo, new THREE.MeshStandardMaterial({ color: treasureColors[t.type] || 0xffd700, metalness: 0.8, roughness: 0.2 }));
-  m.position.set(t.x, 0.5, t.z); m.castShadow = true; world.add(m); treasureMeshes.set(t.id, m);
+  const groundY = getGroundHeight(t.x, t.z);
+  m.position.set(t.x, groundY + 0.6, t.z); // 0.6 — половина высоты кубика, чтобы лежал ровно
+  m.castShadow = true; world.add(m); treasureMeshes.set(t.id, m);
 }
+
 function syncTreasures(list) {
   const ids = new Set(list.map(t => t.id));
   for (const [id, m] of treasureMeshes) { if (!ids.has(id)) { world.remove(m); treasureMeshes.delete(id); } }
   list.forEach(t => { if (!treasureMeshes.has(t.id)) addTreasureMesh(t); });
 }
+
 function updateWaterLevel(level) {
-  if (lakeWater) { lakeWater.scale.set(level, 1, level); lakeWater.material.opacity = 0.6 * (level > 0.1 ? 1 : level * 10); }
-  if (lakeDepth) lakeDepth.scale.set(level, 1, level);
+  if (lakeWater) { 
+    lakeWater.scale.set(level, 1, level); 
+    lakeWater.material.opacity = 0.6 * (level > 0.1 ? 1 : level * 10); 
+  }
+  // Убрали lakeDepth.scale, чтобы дно не сжималось и можно было ходить по дну, когда вода уходит
   document.getElementById('water-bar').style.width = `${level * 100}%`;
 }
+
 function updateBucketUI() { const pct = (myBucket.fill / myBucket.capacity) * 100; document.getElementById('bucket-bar').style.width = pct + '%'; document.getElementById('bucket-text').textContent = `${Math.floor(myBucket.fill)} / ${myBucket.capacity} л`; const statusEl = document.getElementById('bucket-status'); statusEl.className = ''; if (myBucket.dumping) { statusEl.textContent = '🚽 СЛИВ...'; statusEl.classList.add('dumping'); } else if (myBucket.fill >= myBucket.capacity - 1) { statusEl.textContent = 'Бак полон → беги к зоне'; statusEl.classList.add('full'); } }
 function updateCoins() { const c = Math.floor(state.coins); document.getElementById('coins').textContent = c; document.getElementById('shop-coins').textContent = c; document.querySelectorAll('.upgrade button').forEach(btn => { const def = state.upgradeDefs[btn.dataset.key]; if (!def) return; const maxed = state.upgrades[btn.dataset.key] >= def.maxLevel || def.cost === null; if (maxed) { btn.disabled = true; btn.textContent = 'МАКС'; } else { btn.disabled = c < def.cost; btn.textContent = `Купить · ${def.cost} 💰`; } }); }
 function renderShop() { const list = document.getElementById('upgrade-list'); if (list.children.length === 0) { for (const [key, def] of Object.entries(state.upgradeDefs)) { const div = document.createElement('div'); div.className = 'upgrade'; div.innerHTML = `<div class="name">${def.name} <span class="level" id="lvl-${key}"></span></div><div class="desc">${def.desc}</div><button data-key="${key}">Купить</button>`; div.querySelector('button').addEventListener('click', () => socket.emit('buyUpgrade', key)); list.appendChild(div); } } for (const [key, def] of Object.entries(state.upgradeDefs)) { document.getElementById(`lvl-${key}`).textContent = `[${state.upgrades[key]}/${def.maxLevel}]`; } updateCoins(); }
 function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 1800); }
 
-// Босс (без изменений)
-function createBoss(d) { bossData = d; document.getElementById('boss-ui').style.display = 'block'; const group = new THREE.Group(); const plug = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.5, 4, 24), new THREE.MeshStandardMaterial({ color: 0x8B4513, roughness: 0.85 })); plug.position.y = 2; plug.castShadow = true; group.add(plug); const handle = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.3, 8, 24), new THREE.MeshStandardMaterial({ color: 0x654321, roughness: 0.9 })); handle.position.y = 4.5; handle.rotation.x = Math.PI / 2; group.add(handle); const base = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 0.4, 32), new THREE.MeshStandardMaterial({ color: 0x222222 })); base.position.y = 0.2; group.add(base); group.position.set(d.x, 0, d.z); world.add(group); bossGroup = group; const ring = new THREE.Mesh(new THREE.RingGeometry(d.radius - 1.5, d.radius, 48), new THREE.MeshBasicMaterial({ color: 0xff4444, transparent: true, opacity: 0.55, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.set(d.x, 0.08, d.z); world.add(ring); bossZoneMesh = ring; const beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 3, 22, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xff4444, transparent: true, opacity: 0.12, side: THREE.DoubleSide })); beam.position.set(d.x, 11, d.z); world.add(beam); bossZonePulse = beam; bossLocks = []; d.locks.forEach(lock => { const lockMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 1.6), new THREE.MeshStandardMaterial({ color: 0xaa2222, emissive: 0x220000, roughness: 0.6 })); lockMesh.position.set(d.x + lock.offset.x, 1.2, d.z + lock.offset.z); lockMesh.castShadow = true; world.add(lockMesh); bossLocks.push({ mesh: lockMesh, id: lock.id }); }); updateBossLocks(d); }
+// Босс
+function createBoss(d) { 
+  bossData = d; 
+  document.getElementById('boss-ui').style.display = 'block'; 
+  const group = new THREE.Group(); 
+  const plug = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.5, 4, 24), new THREE.MeshStandardMaterial({ color: 0x8B4513, roughness: 0.85 })); 
+  plug.position.y = 2; plug.castShadow = true; group.add(plug); 
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.3, 8, 24), new THREE.MeshStandardMaterial({ color: 0x654321, roughness: 0.9 })); 
+  handle.position.y = 4.5; handle.rotation.x = Math.PI / 2; group.add(handle); 
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 0.4, 32), new THREE.MeshStandardMaterial({ color: 0x222222 })); 
+  base.position.y = 0.2; group.add(base); 
+  
+  const bossY = getGroundHeight(d.x, d.z);
+  group.position.set(d.x, bossY, d.z); 
+  world.add(group); bossGroup = group; 
+
+  const ring = new THREE.Mesh(new THREE.RingGeometry(d.radius - 1.5, d.radius, 48), new THREE.MeshBasicMaterial({ color: 0xff4444, transparent: true, opacity: 0.55, side: THREE.DoubleSide })); 
+  ring.rotation.x = -Math.PI / 2; ring.position.set(d.x, bossY + 0.08, d.z); world.add(ring); bossZoneMesh = ring; 
+
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 3, 22, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xff4444, transparent: true, opacity: 0.12, side: THREE.DoubleSide })); 
+  beam.position.set(d.x, bossY + 11, d.z); world.add(beam); bossZonePulse = beam; 
+
+  bossLocks = []; 
+  d.locks.forEach(lock => { 
+    const lockMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 1.6), new THREE.MeshStandardMaterial({ color: 0xaa2222, emissive: 0x220000, roughness: 0.6 })); 
+    lockMesh.position.set(d.x + lock.offset.x, bossY + 1.2, d.z + lock.offset.z); lockMesh.castShadow = true; world.add(lockMesh); 
+    bossLocks.push({ mesh: lockMesh, id: lock.id }); 
+  }); 
+  updateBossLocks(d); 
+}
+
 function updateBossLocks(d) { if (!d) return; bossData = d; d.locks.forEach(lock => { const entry = bossLocks.find(l => l.id === lock.id); if (!entry) return; const mat = entry.mesh.material; if (lock.defeated) { mat.color.set(0x444444); mat.emissive.set(0x000000); } else if (lock.id === d.currentLock) { mat.color.set(0xff2222); mat.emissive.set(0xaa0000); } else { mat.color.set(0x662222); mat.emissive.set(0x110000); } }); const row = document.getElementById('locks-row'); if (!row) return; row.innerHTML = ''; d.locks.forEach((lock, i) => { const div = document.createElement('div'); div.className = 'lock-item'; if (lock.defeated) div.classList.add('defeated'); if (i === d.currentLock && !lock.defeated) div.classList.add('active'); const pct = lock.maxHp > 0 ? (lock.hp / lock.maxHp) * 100 : 0; div.innerHTML = `<div class="lock-name">Защёлка ${i + 1}</div><div class="lock-hp-bg"><div class="lock-hp" style="width: ${pct}%"></div></div>`; row.appendChild(div); }); }
 function deflectLock(lockId) { const entry = bossLocks.find(l => l.id === lockId); if (!entry) return; const mesh = entry.mesh; const start = performance.now(); const startY = mesh.position.y, startX = mesh.position.x, startZ = mesh.position.z; const vx = (Math.random() - 0.5) * 8, vz = (Math.random() - 0.5) * 8; function fly() { const t = (performance.now() - start) / 1200; if (t >= 1) { world.remove(mesh); return; } mesh.position.y = startY + Math.sin(t * Math.PI) * 6 - t * 2; mesh.position.x = startX + vx * t; mesh.position.z = startZ + vz * t; mesh.rotation.x += 0.1; mesh.rotation.z += 0.1; requestAnimationFrame(fly); } fly(); }
 function showWarning() { const el = document.getElementById('boss-warning'); if (el) el.classList.add('show'); if (bossGroup) bossGroup.userData.shaking = true; }
 function hideWarning() { const el = document.getElementById('boss-warning'); if (el) el.classList.remove('show'); if (bossGroup) bossGroup.userData.shaking = false; }
-function spawnWave() { hideWarning(); if (bossWaveMesh) { world.remove(bossWaveMesh); bossWaveMesh = null; } if (bossWaveRing) { world.remove(bossWaveRing); bossWaveRing = null; } const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64), new THREE.MeshBasicMaterial({ color: 0xff5522, transparent: true, opacity: 0.7, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.set(bossData.x, 0.15, bossData.z); world.add(ring); bossWaveRing = ring; const cyl = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 3, 48, 1, true), new THREE.MeshBasicMaterial({ color: 0xff6633, transparent: true, opacity: 0.35, side: THREE.DoubleSide })); cyl.position.set(bossData.x, 1.5, bossData.z); world.add(cyl); bossWaveMesh = cyl; }
+function spawnWave() { 
+  hideWarning(); 
+  if (bossWaveMesh) { world.remove(bossWaveMesh); bossWaveMesh = null; } 
+  if (bossWaveRing) { world.remove(bossWaveRing); bossWaveRing = null; } 
+  const bossY = getGroundHeight(bossData.x, bossData.z);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64), new THREE.MeshBasicMaterial({ color: 0xff5522, transparent: true, opacity: 0.7, side: THREE.DoubleSide })); 
+  ring.rotation.x = -Math.PI / 2; ring.position.set(bossData.x, bossY + 0.15, bossData.z); world.add(ring); bossWaveRing = ring; 
+  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 3, 48, 1, true), new THREE.MeshBasicMaterial({ color: 0xff6633, transparent: true, opacity: 0.35, side: THREE.DoubleSide })); 
+  cyl.position.set(bossData.x, bossY + 1.5, bossData.z); world.add(cyl); bossWaveMesh = cyl; 
+}
 function updateWave(radius) { if (bossWaveRing) { bossWaveRing.scale.set(radius, radius, radius); bossWaveRing.material.opacity = 0.7 * (1 - radius / 25); } if (bossWaveMesh) { bossWaveMesh.scale.set(radius, 1, radius); bossWaveMesh.material.opacity = 0.35 * (1 - radius / 25); } }
 function endWave() { if (bossWaveRing) { world.remove(bossWaveRing); bossWaveRing = null; } if (bossWaveMesh) { world.remove(bossWaveMesh); bossWaveMesh = null; } }
 function playVictoryAnimation() { bossLocks.forEach(l => { if (l.mesh.parent) world.remove(l.mesh); }); bossLocks = []; const sun = new THREE.Mesh(new THREE.SphereGeometry(4, 32, 32), new THREE.MeshBasicMaterial({ color: 0xffdd44 })); sun.position.set(-80, -30, -60); scene.add(sun); const sunGlow = new THREE.Mesh(new THREE.SphereGeometry(7, 32, 32), new THREE.MeshBasicMaterial({ color: 0xffaa22, transparent: true, opacity: 0.3 })); sun.add(sunGlow); const start = performance.now(); function animateVictory() { const t = (performance.now() - start) / 1000; const wp = Math.min(1, t / 2.5); if (lakeWater) { lakeWater.material.opacity = 0.6 * (1 - wp); lakeWater.scale.set(1 - wp, 1, 1 - wp); } if (lakeDepth) lakeDepth.material.opacity = 1 - wp; const sp = Math.min(1, t / 2.5); const sEase = 1 - Math.pow(1 - sp, 2); sun.position.y = -30 + sEase * 60; sun.position.x = -80 + sEase * 20; if (t < 4) requestAnimationFrame(animateVictory); } animateVictory(); }
@@ -576,10 +603,8 @@ function animate() {
   requestAnimationFrame(animate);
   const dt = clock.getDelta(); const t = clock.elapsedTime;
 
-  // Анимация облаков
   clouds.forEach(c => { c.position.x += 0.05; if (c.position.x > 400) c.position.x = -400; });
 
-  // Анимация воды (нормал-мапы двигаются, создавая течение)
   if (waterNormal) { waterNormal.offset.x += 0.02 * dt; waterNormal.offset.y += 0.01 * dt; }
   
   if (lakeWater) {
