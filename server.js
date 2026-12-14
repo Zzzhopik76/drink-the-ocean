@@ -21,11 +21,11 @@ const UPGRADES = {
 };
 
 const BASE_BUCKET    = 300;
-const BASE_PUMP      = 50; // Увеличили базовую скорость
+const BASE_PUMP      = 50;
 const BASE_DUMP_RATE = 120;
 
-const LAKE_RADIUS = 60; 
-const DUMP_ZONE = { x: 0, z: -85, radius: 18 };
+const LAKE_RADIUS = 65; 
+const DUMP_ZONE = { x: 0, z: -85, radius: 15 };
 
 const BOSS_THRESHOLD   = 0.05;
 const BOSS_LOCK_HP     = 5000;
@@ -38,8 +38,8 @@ const WAVE_KNOCKBACK   = 15;
 const BOSS_DAMAGE_MULT = 2.0;
 
 const WORLD = {
-  totalWater: 1000000,
-  currentWater: 1000000,
+  totalWater: 500000, // <-- ТЕПЕРЬ 500 000
+  currentWater: 500000,
   coins: 0,
   upgrades: { bucket: 0, pumpSpeed: 0, dumpSpeed: 0, speed: 0, magnet: 0, multiplier: 0 },
   treasures: [],
@@ -50,7 +50,7 @@ const WORLD = {
 let waterDirty = false;
 
 function bucketCapacity() { return BASE_BUCKET + WORLD.upgrades.bucket * 150; }
-function pumpSpeed()      { return BASE_PUMP + WORLD.upgrades.pumpSpeed * 20; } // +20 за уровень
+function pumpSpeed()      { return BASE_PUMP + WORLD.upgrades.pumpSpeed * 20; }
 function dumpRate()       { return BASE_DUMP_RATE + WORLD.upgrades.dumpSpeed * 60; }
 
 function costFor(key) {
@@ -145,29 +145,34 @@ for (let i = 0; i < 8; i++) spawnTreasure();
 const TREASURE_VALUE = { coin: 10, pearl: 25, chest: 50 };
 
 io.on('connection', (socket) => {
-  WORLD.players[socket.id] = {
-    x: 0,
-    y: 0,
-    z: 0,
-    color: `hsl(${Math.random() * 360}, 70%, 55%)`,
-    name: `Игрок_${socket.id.substr(0, 4)}`,
-    bucketFill: 0,
-    isDrinking: false, // Новый флаг
-  };
+  // Ждем, пока клиент пришлет имя (событие 'register')
+  socket.on('register', (data) => {
+    const playerName = data.name ? data.name.substring(0, 12) : `Игрок_${socket.id.substr(0, 4)}`;
 
-  socket.emit('init', {
-    waterLevel: WORLD.currentWater / WORLD.totalWater,
-    players: WORLD.players,
-    treasures: WORLD.treasures,
-    myId: socket.id,
-    dumpZone: DUMP_ZONE,
-    lakeRadius: LAKE_RADIUS,
-    bucketState: buildBucketState(WORLD.players[socket.id]),
-    bossState: serializeBoss(),
-    ...buildShopState(),
+    WORLD.players[socket.id] = {
+      x: 0,
+      y: 0,
+      z: 0,
+      color: `hsl(${Math.random() * 360}, 70%, 55%)`,
+      name: playerName,
+      bucketFill: 0,
+      isDrinking: false,
+    };
+
+    socket.emit('init', {
+      waterLevel: WORLD.currentWater / WORLD.totalWater,
+      players: WORLD.players,
+      treasures: WORLD.treasures,
+      myId: socket.id,
+      dumpZone: DUMP_ZONE,
+      lakeRadius: LAKE_RADIUS,
+      bucketState: buildBucketState(WORLD.players[socket.id]),
+      bossState: serializeBoss(),
+      ...buildShopState(),
+    });
+
+    socket.broadcast.emit('playerJoined', { id: socket.id, player: WORLD.players[socket.id] });
   });
-
-  socket.broadcast.emit('playerJoined', { id: socket.id, player: WORLD.players[socket.id] });
 
   socket.on('move', (data) => {
     const p = WORLD.players[socket.id];
@@ -176,7 +181,6 @@ io.on('connection', (socket) => {
     socket.broadcast.emit('playerMoved', { id: socket.id, position: data });
   });
 
-  // Включение/выключение насоса
   socket.on('drinkStart', () => {
     const p = WORLD.players[socket.id];
     if (p) p.isDrinking = true;
@@ -218,8 +222,10 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
-    delete WORLD.players[socket.id];
-    io.emit('playerLeft', socket.id);
+    if (WORLD.players[socket.id]) {
+      delete WORLD.players[socket.id];
+      io.emit('playerLeft', socket.id);
+    }
   });
 });
 
@@ -232,7 +238,6 @@ setInterval(() => {
 
   if (WORLD.boss && WORLD.boss.active) {
     const b = WORLD.boss;
-
     if (!b.wave) {
       if (b.warningTimer > 0) {
         b.warningTimer -= 100;
@@ -278,15 +283,12 @@ setInterval(() => {
   const coinMult = 1 + WORLD.upgrades.multiplier * 0.25;
 
   for (const [id, p] of Object.entries(WORLD.players)) {
-    // 1. ПРОЦЕСС НАБОРА ВОДЫ (теперь на сервере!)
     if (p.isDrinking) {
       if (inLake(p) && !inDumpZone(p) && !inBossZone(p)) {
         const cap = bucketCapacity();
         if (p.bucketFill < cap) {
-          // Набираем воду по 10 раз в секунду (0.1 = 100мс)
           const actual = Math.min(pumpSpeed() * 0.1, cap - p.bucketFill);
           p.bucketFill += actual;
-          
           if (!WORLD.boss || !WORLD.boss.active) {
             WORLD.currentWater = Math.max(0, WORLD.currentWater - actual);
           }
@@ -296,7 +298,6 @@ setInterval(() => {
       }
     }
 
-    // 2. ПРОЦЕСС СБРОСА
     if (p.bucketFill <= 0) {
       if (p.bucketFill !== 0) {
         p.bucketFill = 0;
